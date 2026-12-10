@@ -37,8 +37,27 @@ export class AccountInfoRepository implements IAccountInfoRepository {
     ttl: 1000 * 60 * 10,
   });
 
+  /** @deprecated Use `getAccountsInfoMapCache(network)`. */
   get accountsInfoMapCache(): Record<string, IAccountInfo> {
-    return Object.fromEntries(this._accountsInfoMapCache.entries());
+    return Object.fromEntries(
+      [...this._accountsInfoMapCache.entries()]
+        .reverse()
+        .map(([key, info]) => [key.slice(key.indexOf(':') + 1), info]),
+    );
+  }
+
+  getAccountsInfoMapCache(network: CasperNetwork): Record<string, IAccountInfo> {
+    const prefix = `${network}:`;
+
+    return Object.fromEntries(
+      [...this._accountsInfoMapCache.entries()]
+        .filter(([key]) => key.startsWith(prefix))
+        .map(([key, info]) => [key.slice(prefix.length), info]),
+    );
+  }
+
+  private _cacheKey(network: CasperNetwork, accountHash: string) {
+    return `${network}:${accountHash}`;
   }
 
   async getAccountsInfo({
@@ -48,7 +67,7 @@ export class AccountInfoRepository implements IAccountInfoRepository {
   }: IGetAccountsInfoParams): Promise<Record<string, IAccountInfo>> {
     try {
       const accountsHashesForFetch = accountHashes.filter(
-        hash => !this._accountsInfoMapCache.has(hash),
+        hash => !this._accountsInfoMapCache.has(this._cacheKey(network, hash)),
       );
 
       const resp = await this._httpProvider.post<DataResponse<IGetAccountsInfoResponse[]>>({
@@ -78,14 +97,17 @@ export class AccountInfoRepository implements IAccountInfoRepository {
           ) ?? {};
 
       Object.entries(remoteAccountsInfo).forEach(([key, accInfo]) => {
-        const existing = this._accountsInfoMapCache.get(key);
-        this._accountsInfoMapCache.set(key, existing ? deepmerge(existing, accInfo) : accInfo);
+        const cacheKey = this._cacheKey(network, key);
+        const existing = this._accountsInfoMapCache.get(cacheKey);
+        this._accountsInfoMapCache.set(cacheKey, existing ? deepmerge(existing, accInfo) : accInfo);
       });
 
       return accountHashes.reduce<Record<string, IAccountInfo>>(
         (acc, hash) => ({
           ...acc,
-          [hash]: remoteAccountsInfo[hash] ?? this._accountsInfoMapCache.get(hash),
+          [hash]:
+            remoteAccountsInfo[hash] ??
+            this._accountsInfoMapCache.get(this._cacheKey(network, hash)),
         }),
         {},
       );
@@ -202,8 +224,9 @@ export class AccountInfoRepository implements IAccountInfoRepository {
     const remoteAccountsInfo = { ...remoteCallerAccountsInfo, ...remoteResultsAccountsInfo };
 
     Object.entries(remoteAccountsInfo).forEach(([key, accInfo]) => {
-      const existing = this._accountsInfoMapCache.get(key);
-      this._accountsInfoMapCache.set(key, existing ? deepmerge(existing, accInfo) : accInfo);
+      const cacheKey = this._cacheKey(network, key);
+      const existing = this._accountsInfoMapCache.get(cacheKey);
+      this._accountsInfoMapCache.set(cacheKey, existing ? deepmerge(existing, accInfo) : accInfo);
     });
 
     return remoteAccountsInfo;
