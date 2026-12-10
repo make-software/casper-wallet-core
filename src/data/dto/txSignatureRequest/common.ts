@@ -20,14 +20,16 @@ export function getContractInfo(tx: Transaction, contractPackage: Maybe<IContrac
   const contractPackageName = tx.target.stored?.id?.byPackageName?.name ?? null;
   const contractHash = tx.target.stored?.id?.byHash?.toHex?.() ?? null;
   const contractName = tx.target.stored?.id?.byName ?? null;
+  const shownContractPackageHash =
+    contractPackageHash ?? contractPackage?.contractPackageHash ?? null;
   const contractLink = getBlockExplorerContractPackageUrl(
     tx.chainName,
-    contractPackage?.contractPackageHash ?? contractPackageHash,
+    shownContractPackageHash,
     contractHash,
   );
 
   return {
-    contractPackageHash: contractPackage?.contractPackageHash ?? contractPackageHash ?? null,
+    contractPackageHash: shownContractPackageHash,
     contractHash,
     contractName: contractPackage?.name ?? contractPackageName ?? contractName ?? '',
     contractLink,

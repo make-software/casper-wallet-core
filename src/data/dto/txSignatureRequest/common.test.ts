@@ -1,5 +1,5 @@
-import { KeyAlgorithm, PrivateKey } from 'casper-js-sdk';
-import { getAccountHashesFromTxSignatureRequest } from './common';
+import { Args, ContractCallBuilder, KeyAlgorithm, PrivateKey } from 'casper-js-sdk';
+import { getAccountHashesFromTxSignatureRequest, getContractInfo } from './common';
 import { getHashByType } from '../common';
 import type { ITxSignatureRequest } from '../../../domain';
 
@@ -115,5 +115,36 @@ describe('getAccountHashesFromTxSignatureRequest', () => {
 
     // Should include the deep accountLink converted to hash
     expect(hashes.length).toBeGreaterThan(0);
+  });
+});
+
+describe('getContractInfo', () => {
+  const TX_PACKAGE_HASH = 'ab'.repeat(32);
+  const API_PACKAGE_HASH = 'cd'.repeat(32);
+
+  it('shows and links the package hash the transaction targets, not the one the API returned', () => {
+    const tx = new ContractCallBuilder()
+      .byPackageHash(TX_PACKAGE_HASH)
+      .entryPoint('transfer')
+      .from(PrivateKey.generate(KeyAlgorithm.ED25519).publicKey)
+      .chainName('casper-test')
+      .payment(2_500_000_000)
+      .runtimeArgs(Args.fromMap({}))
+      .build();
+
+    const info = getContractInfo(tx, {
+      id: API_PACKAGE_HASH,
+      contractPackageHash: API_PACKAGE_HASH,
+      name: 'Known Token',
+      symbol: 'KNOWN',
+      decimals: 2,
+      hasDecimals: true,
+      iconUrl: null,
+      latestVersionContractTypeId: 2,
+    });
+
+    expect(info.contractPackageHash).toBe(TX_PACKAGE_HASH);
+    expect(info.contractLink).toContain(TX_PACKAGE_HASH);
+    expect(info.contractLink).not.toContain(API_PACKAGE_HASH);
   });
 });

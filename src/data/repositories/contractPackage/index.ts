@@ -11,6 +11,7 @@ import {
 } from '../../../domain';
 import { IContractPackageCloudResponse } from './types';
 import { ContractPackageDto } from '../../dto/contractPackage';
+import { Maybe } from '../../../typings';
 
 export * from './types';
 
@@ -33,7 +34,14 @@ export class ContractPackageRepository implements IContractPackageRepository {
         ...(withProxyHeader ? { headers: CSPR_API_PROXY_HEADERS } : {}),
       });
 
-      return resp?.data ? new ContractPackageDto(resp.data) : null;
+      if (
+        !resp?.data ||
+        normalizeHash(resp.data.contract_package_hash) !== normalizeHash(contractPackageHash)
+      ) {
+        return null;
+      }
+
+      return new ContractPackageDto(resp.data);
     } catch (e) {
       this._processError(e, 'getContractPackage');
     }
@@ -46,4 +54,8 @@ export class ContractPackageRepository implements IContractPackageRepository {
 
     throw new ContractPackageError(e, type);
   }
+}
+
+function normalizeHash(hash: Maybe<string> | undefined) {
+  return (hash ?? '').toLowerCase().replace(/^(0x|hash-|contract-package-)/, '');
 }
