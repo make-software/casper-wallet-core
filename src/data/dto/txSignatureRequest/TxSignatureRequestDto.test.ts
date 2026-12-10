@@ -394,3 +394,65 @@ describe('getTxSignatureRequestAction — target version', () => {
     expect(isTxSignatureRequestUnknownContractAction(action)).toBe(true);
   });
 });
+
+describe('getTxSignatureRequestAction — CEP-18 amount type', () => {
+  const PACKAGE_HASH = 'ab'.repeat(32);
+  const sender = PrivateKey.generate(KeyAlgorithm.ED25519).publicKey;
+  const pkg = {
+    id: PACKAGE_HASH,
+    contractPackageHash: PACKAGE_HASH,
+    name: 'Token',
+    symbol: 'TKN',
+    decimals: 9,
+    hasDecimals: true,
+    iconUrl: null,
+    latestVersionContractTypeId: 2,
+  };
+
+  const actionFor = (amount?: CLValue) => {
+    const args: Record<string, CLValue> = {
+      spender: CLValue.newCLKey(Key.newKey(`account-hash-${'ee'.repeat(32)}`)),
+    };
+    if (amount) {
+      args.amount = amount;
+    }
+
+    const tx = new ContractCallBuilder()
+      .byPackageHash(PACKAGE_HASH)
+      .entryPoint('approve')
+      .from(sender)
+      .chainName('casper-test')
+      .payment(2_500_000_000)
+      .runtimeArgs(Args.fromMap(args))
+      .build();
+
+    return getTxSignatureRequestAction(tx, '0', 'testnet', sender.toHex(), {}, pkg, null, false);
+  };
+
+  it('shows a U256 amount as a CEP18 action', () => {
+    const action = actionFor(CLValue.newCLUInt256('1000'));
+
+    expect(isTxSignatureRequestCep18Action(action) && action.amount).toBe('1000');
+  });
+
+  it.each([
+    ['U128', CLValue.newCLUInt128('1000')],
+    ['U512', CLValue.newCLUInt512('1000')],
+  ])('shows a %s amount as a CEP18 action', (_, amount) => {
+    const action = actionFor(amount);
+
+    expect(isTxSignatureRequestCep18Action(action) && action.amount).toBe('1000');
+  });
+
+  it('shows a call whose amount is not an unsigned integer as an unknown contract call', () => {
+    const action = actionFor(CLValue.newCLInt64('-249'));
+
+    expect(isTxSignatureRequestUnknownContractAction(action)).toBe(true);
+  });
+
+  it('keeps a call with no amount as a CEP18 action with amount 0', () => {
+    const action = actionFor();
+
+    expect(isTxSignatureRequestCep18Action(action) && action.amount).toBe('0');
+  });
+});
