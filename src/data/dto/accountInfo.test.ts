@@ -104,6 +104,20 @@ describe('AccountsInfoDto', () => {
       expect(dto.csprNameExpiresAt).toBe('2099-01-01T00:00:00.000Z');
       expect(dto.brandingLogo).toBe('svg-url');
     });
+
+    it('drops a resolved public key that does not hash to resolved_hash', () => {
+      const dto = AccountsInfoDto.fromCsprNameResolution('testnet', {
+        resolved_public_key: MATCHING_PK,
+        resolved_hash: 'b'.repeat(64),
+        name: 'bob.cspr',
+        account_info: null,
+        centralized_account_info: null,
+        expires_at: '2099-01-01T00:00:00.000Z',
+      } as never);
+
+      expect(dto.publicKey).toBe('');
+      expect(dto.accountHash).toBe('b'.repeat(64));
+    });
   });
 
   describe('fromTransactionFeedCaller', () => {
@@ -119,6 +133,16 @@ describe('AccountsInfoDto', () => {
       expect(dto.name).toBe('Caller');
       expect(dto.csprName).toBe('caller.cspr');
       expect(dto.csprNameExpiresAt).toBeNull();
+    });
+
+    it('drops a caller public key that does not hash to caller_hash', () => {
+      const dto = AccountsInfoDto.fromTransactionFeedCaller('mainnet', {
+        caller_public_key: MATCHING_PK,
+        caller_hash: 'd'.repeat(64),
+      } as never);
+
+      expect(dto.publicKey).toBe('');
+      expect(dto.accountHash).toBe('d'.repeat(64));
     });
   });
 
