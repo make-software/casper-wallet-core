@@ -24,7 +24,7 @@ describe('TokenDto', () => {
     expect(dto.currency).toBe('USD');
   });
 
-  it('marks CSPR-symbol tokens as native', () => {
+  it('never marks an API token as native, even with the CSPR symbol', () => {
     const dto = new TokenDto('mainnet', {
       metadata: {
         decimals: 9,
@@ -34,7 +34,7 @@ describe('TokenDto', () => {
         total_supply_uref: '',
       },
     });
-    expect(dto.isNative).toBe(true);
+    expect(dto.isNative).toBe(false);
   });
 
   it('handles missing market data', () => {

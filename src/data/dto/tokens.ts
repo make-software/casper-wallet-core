@@ -31,7 +31,7 @@ export class TokenDto implements ITokenWithFiatBalance {
     this.symbol = apiToken?.metadata?.symbol ?? '';
     this.decimalBalance = getDecimalTokenBalance(this.balance, this.decimals);
     this.formattedDecimalBalance = formatTokenBalance(this.balance, this.decimals);
-    this.isNative = this.symbol === 'CSPR';
+    this.isNative = false;
 
     const tokenMarketData = getPreferredTokenMarketData(apiToken?.token_market_data);
 

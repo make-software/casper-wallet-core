@@ -18,6 +18,7 @@ import {
   LedgerError,
   LedgerEventStatus,
 } from '../../../domain';
+import { TokenDto } from '../../dto/tokens';
 import { createLedgerSigner, createPrivateKeySigner } from '../../signers';
 import * as txBuildersModule from '../../../utils/casperSdk/tx-builders';
 import { CasperTransactionsRepository } from './index';
@@ -377,6 +378,42 @@ describe('composed sends', () => {
         contractPackageHash: cep18Token.contractPackageHash,
         transferAmountMotes: '1500000',
         paymentAmountMotes: '2500000000',
+      }),
+      '2.0.0',
+    );
+  });
+
+  it('sendTokenTransfer builds a CEP-18 transfer for a token whose symbol is CSPR', async () => {
+    mockGetStatus.mockResolvedValue(nodeStatus('2026-01-01T00:00:00.000Z'));
+    mockPutTransaction.mockResolvedValue({ transactionHash: { toHex: () => 'cep18' } });
+    const cep18Spy = jest.spyOn(txBuildersModule, 'buildCep18TransferTransactions');
+    const nativeSpy = jest.spyOn(txBuildersModule, 'buildCsprTransferTransactions');
+    const token = new TokenDto('testnet', {
+      contract_package_hash: cep18Token.contractPackageHash,
+      metadata: {
+        decimals: 6,
+        symbol: 'CSPR',
+        name: 'CSPR',
+        balances_uref: '',
+        total_supply_uref: '',
+      },
+    });
+    const { signer } = makeFakeSigner(sender);
+    const repo = new CasperTransactionsRepository(GrpcUrl);
+    await repo.sendTokenTransfer({
+      token,
+      network: 'testnet',
+      casperNetworkApiVersion: '2.0.0',
+      toPublicKeyHex: recipient,
+      amount: '1.5',
+      paymentAmount: '2.5',
+      signer,
+    });
+    expect(nativeSpy).not.toHaveBeenCalled();
+    expect(cep18Spy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        contractPackageHash: cep18Token.contractPackageHash,
+        transferAmountMotes: '1500000',
       }),
       '2.0.0',
     );

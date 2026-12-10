@@ -178,6 +178,27 @@ describe('TxSignatureRequestDto — action mapping per fixture', () => {
       }
     });
 
+    it('classifies a CEP18 transfer by its target when the token symbol is CSPR', () => {
+      const contractPackageHash =
+        '7fd113f60890c8ea77daf90880852f544b618c62315bcfd2dd93304c389fa19d';
+      const dto = baseDto('cep18-transfer', {
+        contractPackage: {
+          id: 'cep18-pkg',
+          contractPackageHash,
+          name: 'Fake CSPR',
+          symbol: 'CSPR',
+          decimals: 18,
+          iconUrl: null,
+          latestVersionContractTypeId: 2,
+        },
+      });
+      expect(isTxSignatureRequestCep18Action(dto.action)).toBe(true);
+      if (isTxSignatureRequestCep18Action(dto.action)) {
+        expect(dto.action.type).toBe('CEP18');
+        expect(dto.action.contractPackageHash).toBe(contractPackageHash);
+      }
+    });
+
     it('shows a CEP18 amount raw and without a symbol when the token decimals are unknown', () => {
       const dto = baseDto('cep18-transfer', {
         contractPackage: {
