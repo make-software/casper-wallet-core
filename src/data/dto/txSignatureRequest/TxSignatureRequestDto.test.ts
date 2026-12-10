@@ -318,6 +318,26 @@ describe('TxSignatureRequestDto — action mapping per fixture', () => {
 
       expect(isTxSignatureRequestWasmAction(dto.action)).toBe(true);
     });
+
+    it('falls back to WASM when contract_package_hash and package_hash differ', () => {
+      const tx = new SessionBuilder()
+        .wasm(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]))
+        .from(PrivateKey.generate(KeyAlgorithm.ED25519).publicKey)
+        .chainName('casper-test')
+        .payment(15_000_000_000)
+        .runtimeArgs(
+          Args.fromMap({
+            contract_package_hash: CLValue.newCLByteArray(new Uint8Array(32).fill(1)),
+            package_hash: CLValue.newCLByteArray(new Uint8Array(32).fill(2)),
+            entry_point: CLValue.newCLString('buy'),
+          }),
+        )
+        .build();
+
+      const dto = baseDto('wasm-proxy', { tx, isWasmProxyOnApi: true });
+
+      expect(isTxSignatureRequestWasmAction(dto.action)).toBe(true);
+    });
   });
 
   describe('Legacy Deploys (Transaction.fromDeploy)', () => {

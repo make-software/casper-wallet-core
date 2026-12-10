@@ -1,5 +1,19 @@
-import { Args, CLValue, ContractCallBuilder, Key, KeyAlgorithm, PrivateKey } from 'casper-js-sdk';
-import { getAccountHashesFromTxSignatureRequest, getContractInfo } from './common';
+import {
+  Args,
+  CLValue,
+  ContractCallBuilder,
+  Conversions,
+  Key,
+  KeyAlgorithm,
+  PrivateKey,
+  SessionBuilder,
+} from 'casper-js-sdk';
+import {
+  checkIsWasmProxyTx,
+  getAccountHashesFromTxSignatureRequest,
+  getContractInfo,
+  getWasmProxyContractPackageHash,
+} from './common';
 import { getTxSignatureRequestCep18Action } from './actions/cep18Action';
 import { getHashByType } from '../common';
 import type { ITxSignatureRequest } from '../../../domain';
@@ -194,5 +208,60 @@ describe('getContractInfo', () => {
     expect(info.contractPackageHash).toBe(TX_PACKAGE_HASH);
     expect(info.contractLink).toContain(TX_PACKAGE_HASH);
     expect(info.contractLink).not.toContain(API_PACKAGE_HASH);
+  });
+});
+
+describe('getWasmProxyContractPackageHash', () => {
+  const P = 'e6e783a9ae53d220e33a23ccb6f3717a0045efbd274f3c32507e4277ec5da62d';
+  const Q = 'ff'.repeat(32);
+  const bytes = (hex: string) => CLValue.newCLByteArray(Conversions.decodeBase16(hex));
+  const hashOf = (args: Record<string, CLValue>) =>
+    getWasmProxyContractPackageHash(Args.fromMap(args))?.toString() ?? null;
+
+  it('uses contract_package_hash alone', () => {
+    expect(hashOf({ contract_package_hash: bytes(P) })).toBe(P);
+  });
+
+  it('uses package_hash alone', () => {
+    expect(hashOf({ package_hash: bytes(P) })).toBe(P);
+  });
+
+  it('uses contract_package_hash when both are equal', () => {
+    expect(hashOf({ contract_package_hash: bytes(P), package_hash: bytes(P) })).toBe(P);
+  });
+
+  it('treats a case or prefix difference as equal', () => {
+    expect(
+      hashOf({
+        contract_package_hash: bytes(P),
+        package_hash: CLValue.newCLString(`hash-${P.toUpperCase()}`),
+      }),
+    ).toBe(P);
+  });
+
+  it('returns null when both are present and differ', () => {
+    expect(hashOf({ contract_package_hash: bytes(P), package_hash: bytes(Q) })).toBeNull();
+  });
+
+  it('returns null when neither is present', () => {
+    expect(hashOf({})).toBeNull();
+  });
+
+  it('is not recognised as a proxy tx when the package hashes differ', () => {
+    const tx = new SessionBuilder()
+      .wasm(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]))
+      .from(PrivateKey.generate(KeyAlgorithm.ED25519).publicKey)
+      .chainName('casper-test')
+      .payment(15_000_000_000)
+      .runtimeArgs(
+        Args.fromMap({
+          contract_package_hash: bytes(P),
+          package_hash: bytes(Q),
+          entry_point: CLValue.newCLString('buy'),
+        }),
+      )
+      .build();
+
+    expect(checkIsWasmProxyTx(tx, true)).toBe(false);
   });
 });

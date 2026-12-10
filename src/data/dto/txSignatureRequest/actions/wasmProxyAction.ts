@@ -82,8 +82,7 @@ export function getTxSignatureRequestWasmProxyAction(
   argsToParse.delete('package_hash');
   argsToParse.delete('attached_value');
 
-  const contractPackageHash =
-    contract_package_hash.toString() ?? contractPackage?.contractPackageHash ?? '';
+  const contractPackageHash = contract_package_hash.toString();
 
   return {
     type: 'WASM_PROXY',

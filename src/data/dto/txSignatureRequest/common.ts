@@ -122,9 +122,30 @@ export function checkIsWasmProxyTx(tx: Transaction, isWasmProxyOnApi: boolean): 
   return Boolean(isWasmProxyOnApi && contract_package_hash && entry_point);
 }
 
+const normalisePackageHash = (value: CLValue) =>
+  value
+    .toString()
+    .toLowerCase()
+    .replace(/^(0x|hash-|package-|contract-package-)/, '');
+
+/**
+ * The proxy's target package from `contract_package_hash` or `package_hash`.
+ * Returns null when neither is present, or when both are present and differ.
+ */
 export function getWasmProxyContractPackageHash(args: Args): Maybe<CLValue> {
   try {
-    return args?.getByName('contract_package_hash') ?? args?.getByName('package_hash') ?? null;
+    const contractPackageHash = args?.getByName('contract_package_hash');
+    const packageHash = args?.getByName('package_hash');
+
+    if (
+      contractPackageHash &&
+      packageHash &&
+      normalisePackageHash(contractPackageHash) !== normalisePackageHash(packageHash)
+    ) {
+      return null;
+    }
+
+    return contractPackageHash ?? packageHash ?? null;
   } catch {
     return null;
   }
