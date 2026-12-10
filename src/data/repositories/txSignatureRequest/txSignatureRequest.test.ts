@@ -81,7 +81,9 @@ describe('TxSignatureRequestRepository', () => {
 
   it('reads the account-info cache of the transaction network', async () => {
     const { repo, accountInfoRepository } = buildRepo();
-    jest.spyOn(accountInfoRepository, 'getAccountsInfo').mockResolvedValue({});
+    const fetchAccounts = jest
+      .spyOn(accountInfoRepository, 'getAccountsInfo')
+      .mockResolvedValue({});
     const scoped = jest.spyOn(accountInfoRepository, 'getAccountsInfoMapCache').mockReturnValue({});
     const deprecated = jest.spyOn(accountInfoRepository, 'accountsInfoMapCache', 'get');
     jest.spyOn(global, 'fetch').mockRejectedValue(new Error('offline'));
@@ -93,6 +95,9 @@ describe('TxSignatureRequestRepository', () => {
 
     expect(scoped).toHaveBeenCalledWith('testnet');
     expect(deprecated).not.toHaveBeenCalled();
+    expect(fetchAccounts.mock.invocationCallOrder[0]).toBeLessThan(
+      scoped.mock.invocationCallOrder[0],
+    );
   });
 
   it('returns a known error type', () => {
