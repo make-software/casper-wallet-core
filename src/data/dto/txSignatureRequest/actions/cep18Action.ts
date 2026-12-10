@@ -3,24 +3,17 @@ import { IAccountInfo, IContractPackage, ITxSignatureRequestCep18Action } from '
 import { Maybe } from '../../../../typings';
 import { formatTokenBalance, getDecimalTokenBalance } from '../../../../utils';
 import { getAccountKeyDataFromCLValue, getContractInfo } from '../common';
-import { getAccountInfoFromMap } from '../../common';
+import { getAccountInfoFromMap, getTrustedCep18Decimals } from '../../common';
 import { getTxSignatureRequestArgs } from './argumentsParser';
-
-/** Highest contract-package `decimals` applied to the displayed amount; anything else shows the raw amount. */
-export const MAX_CEP18_DECIMALS = 18;
 
 export function getTxSignatureRequestCep18Action(
   tx: Transaction,
   accountInfoMap: Record<string, IAccountInfo> = {},
   contractPackage: Maybe<IContractPackage>,
 ): ITxSignatureRequestCep18Action {
-  const rawDecimals = contractPackage?.decimals;
-  const hasTrustedDecimals =
-    contractPackage?.hasDecimals !== false &&
-    Number.isInteger(rawDecimals) &&
-    (rawDecimals as number) >= 0 &&
-    (rawDecimals as number) <= MAX_CEP18_DECIMALS;
-  const decimals = hasTrustedDecimals ? (rawDecimals as number) : 0;
+  const trustedDecimals = getTrustedCep18Decimals(contractPackage);
+  const hasTrustedDecimals = trustedDecimals !== null;
+  const decimals = trustedDecimals ?? 0;
   const symbol = hasTrustedDecimals ? (contractPackage?.symbol ?? '') : '';
 
   const amount = tx.args.getByName('amount')?.toString() ?? '0';
@@ -44,6 +37,7 @@ export function getTxSignatureRequestCep18Action(
     recipientKey: recipientAccountInfo?.publicKey || recipientKey,
     recipientKeyType: recipientAccountInfo?.publicKey ? 'publicKey' : recipientKeyType,
     decimals,
+    hasTrustedDecimals,
     symbol,
     type: 'CEP18',
     entryPoint: tx.entryPoint.customEntryPoint ?? '',
@@ -71,7 +65,7 @@ export const CEP18_PARTY_ARGS: Record<string, { recipient: Maybe<string>; owner:
     increase_allowance: { recipient: 'spender', owner: null },
     decrease_allowance: { recipient: 'spender', owner: null },
     mint: { recipient: 'owner', owner: null },
-    burn: { recipient: null, owner: 'owner' },
+    burn: { recipient: 'owner', owner: 'owner' },
   };
 
 function getCep18Parties(tx: Transaction) {

@@ -63,6 +63,24 @@ describe('getAccountHashesFromTxSignatureRequest', () => {
     expect(hashes).toContain(getHashByType(OWNER_KEY, 'publicKey'));
   });
 
+  it('includes account links listed in the args of a CEP18 action', () => {
+    const spenderHash = 'cc'.repeat(32);
+    const hashes = getAccountHashesFromTxSignatureRequest(
+      baseRequest({
+        action: {
+          type: 'CEP18',
+          recipientKey: '',
+          recipientKeyType: 'accountHash',
+          ownerKey: null,
+          ownerKeyType: null,
+          args: { spender: { type: 'accountLink', value: spenderHash } },
+        } as never,
+      }),
+    );
+
+    expect(hashes).toContain(getHashByType(spenderHash, 'accountHash'));
+  });
+
   it('includes validators for AUCTION action', () => {
     const hashes = getAccountHashesFromTxSignatureRequest(
       baseRequest({

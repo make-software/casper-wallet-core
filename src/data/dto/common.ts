@@ -11,11 +11,34 @@ import {
   CEP_18_ACTION_ENTRY_POINTS,
   CSPR_COIN,
   IAccountInfo,
+  IContractPackage,
   NFT_ACTION_ENTRY_POINTS,
   SupportedMarketDataProviders,
 } from '../../domain';
 import { Maybe } from '../../typings';
 import type { ITokenMarketData } from '../repositories';
+
+/** Highest contract-package `decimals` a signing screen applies to a token amount. */
+export const MAX_CEP18_DECIMALS = 18;
+
+/**
+ * The package's `decimals` when they can scale a signed amount: an integer in
+ * [0, MAX_CEP18_DECIMALS] not flagged unknown by `hasDecimals`. Otherwise null.
+ */
+export function getTrustedCep18Decimals(contractPackage: Maybe<IContractPackage>): Maybe<number> {
+  const decimals = contractPackage?.decimals;
+
+  if (
+    contractPackage?.hasDecimals === false ||
+    !Number.isInteger(decimals) ||
+    (decimals as number) < 0 ||
+    (decimals as number) > MAX_CEP18_DECIMALS
+  ) {
+    return null;
+  }
+
+  return decimals as number;
+}
 
 export function getCsprFiatAmount(amount: string | number, rate?: string | number) {
   const isZeroRate = Number(rate ?? 0) === 0;

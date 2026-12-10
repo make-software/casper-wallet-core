@@ -11,7 +11,12 @@ import {
   IEIP712TypedData,
 } from '../../../domain';
 import { buildTypedDataEIP712DisplayModel } from '../../../utils';
-import { ContractTypeId, deriveKeyType, getAccountInfoFromMap } from '../common';
+import {
+  ContractTypeId,
+  deriveKeyType,
+  getAccountInfoFromMap,
+  getTrustedCep18Decimals,
+} from '../common';
 import { EIP712_CHAIN_NAME_KEY } from './common';
 
 export interface IEIP712SignatureRequestDtoProps {
@@ -65,11 +70,12 @@ export class EIP712SignatureRequestDto implements IEIP712SignatureRequest {
           if (!pkg || !isCep18) {
             return null;
           }
-          if (!pkg.symbol || pkg.hasDecimals === false) {
+          const decimals = getTrustedCep18Decimals(pkg);
+          if (!pkg.symbol || decimals === null) {
             hasUnusableToken = true;
             return null;
           }
-          return { contractPackageHash: packageHash, symbol: pkg.symbol, decimals: pkg.decimals };
+          return { contractPackageHash: packageHash, symbol: pkg.symbol, decimals };
         },
       },
       [EIP712_CHAIN_NAME_KEY],

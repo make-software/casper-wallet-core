@@ -115,12 +115,34 @@ describe('getTxSignatureRequestCep18Action — counterparty', () => {
     expect(action.ownerKey).toBeNull();
   });
 
-  it('shows the owner and no recipient for burn', () => {
-    const action = run('burn', { owner: accountKey(B) });
+  it('shows the owner as both recipient and owner for burn', () => {
+    const accountInfo = { publicKey: '', name: 'Bob' } as unknown as IAccountInfo;
+    const action = run('burn', { owner: accountKey(B) }, { [B]: accountInfo });
+
+    expect(action.recipientKey).toBe(B);
+    expect(action.recipientKeyType).toBe('accountHash');
+    expect(action.recipientAccountInfo).toBe(accountInfo);
+    expect(action.ownerKey).toBe(B);
+    expect(action.args).toEqual({});
+  });
+
+  it('shows no party for a CEP-18 entry point without a party table row', () => {
+    const action = run('init', { recipient: accountKey(A) });
 
     expect(action.recipientKey).toBe('');
-    expect(action.recipientKeyType).toBe('accountHash');
-    expect(action.ownerKey).toBe(B);
+    expect(action.ownerKey).toBeNull();
+    expect(Object.keys(action.args)).toEqual(['recipient']);
+  });
+
+  it('lists a decoy party as an account link enriched from accountInfoMap', () => {
+    const accountInfo = { publicKey: '', name: 'Carol' } as unknown as IAccountInfo;
+    const action = run(
+      'transfer',
+      { recipient: accountKey(A), spender: accountKey(C) },
+      { [C]: accountInfo },
+    );
+
+    expect(action.args.spender).toMatchObject({ type: 'accountLink', value: C, accountInfo });
   });
 
   it('matches the entry point case-insensitively', () => {
@@ -172,11 +194,13 @@ describe('getTxSignatureRequestCep18Action — decimals', () => {
     expect(action.formattedDecimalAmount).toBe('1,000');
     expect(action.symbol).toBe('');
     expect(action.amount).toBe('1000');
+    expect(action.hasTrustedDecimals).toBe(false);
   };
 
   it('applies trusted decimals and symbol', () => {
     const action = withPackage({});
 
+    expect(action.hasTrustedDecimals).toBe(true);
     expect(action.decimals).toBe(2);
     expect(action.decimalAmount).toBe('10');
     expect(action.symbol).toBe('MUSD');
@@ -192,6 +216,7 @@ describe('getTxSignatureRequestCep18Action — decimals', () => {
   it('applies zero decimals when flagged as known', () => {
     const action = withPackage({ decimals: 0, hasDecimals: true });
 
+    expect(action.hasTrustedDecimals).toBe(true);
     expect(action.decimals).toBe(0);
     expect(action.decimalAmount).toBe('1000');
     expect(action.symbol).toBe('MUSD');

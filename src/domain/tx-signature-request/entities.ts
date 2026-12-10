@@ -101,6 +101,8 @@ export interface ITxSignatureRequestCep18Action
   readonly contractPackageHash: Maybe<string>;
   readonly contractHash: Maybe<string>;
   readonly contractLink: Maybe<string>;
+  /** False when the contract package's decimals were rejected: `decimals` is then 0 and `symbol` empty, so the amount is in raw units. */
+  readonly hasTrustedDecimals: boolean;
   /** Token owner for `transfer_from` and `burn`, as the transaction carries it; otherwise null. */
   readonly ownerKey: Maybe<string>;
   readonly ownerKeyType: Maybe<AccountKeyType>;
