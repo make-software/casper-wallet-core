@@ -1,6 +1,7 @@
 import {
   Args,
   CLTypeString,
+  CLTypeUInt32,
   CLTypeUInt64,
   CLTypeUInt8,
   CLTypeUref,
@@ -163,6 +164,7 @@ describe('getTxSignatureRequestWasmProxyAction — embedded args', () => {
     ['trailing bytes', `${ONE_AMOUNT_ARG}ff`],
     ['truncated bytes', ONE_AMOUNT_ARG.slice(0, -4)],
     ['an empty list', ''],
+    ['a non-canonical option tag', '01000000' + '0100000078' + '02000000' + '0207' + '0d03'],
   ])('is not a proxy action for %s', (_, hex) => {
     expect(run(proxyArgs({ args: embedded(hex) }))).toBeNull();
   });
@@ -187,8 +189,17 @@ describe('getTxSignatureRequestWasmProxyAction — embedded args', () => {
     ['a URef in a list', () => CLValue.newCLList(CLTypeUref, [purse()])],
     ['a URef as a map key', purseMapKey],
     ['a URef as a map value', purseMapValue],
+    ['a URef in a 1-tuple', () => CLValue.newCLTuple1(purse())],
     ['a URef in a tuple', () => CLValue.newCLTuple2(CLValue.newCLString('a'), purse())],
+    [
+      'a URef in a 3-tuple',
+      () => CLValue.newCLTuple3(CLValue.newCLString('a'), CLValue.newCLString('b'), purse()),
+    ],
     ['a URef in a result', () => CLValue.newCLResult(CLTypeUref, CLTypeString, purse(), true)],
+    [
+      'a URef in a result error',
+      () => CLValue.newCLResult(CLTypeString, CLTypeUref, purse(), false),
+    ],
   ])('is not a proxy action when an embedded arg carries %s', (_, value) => {
     const args = embeddedArgs({ cargo_purse: value() });
 
@@ -197,6 +208,16 @@ describe('getTxSignatureRequestWasmProxyAction — embedded args', () => {
 
   it('is not a proxy action when args is not a byte list', () => {
     expect(run(proxyArgs({ args: CLValue.newCLString('x') }))).toBeNull();
+  });
+
+  it('is not a proxy action when args is a list of non-byte elements with valid arg bytes', () => {
+    const bytes = Conversions.decodeBase16(ONE_AMOUNT_ARG);
+    const view = new DataView(bytes.buffer);
+    const words = Array.from({ length: bytes.length / 4 }, (_, i) =>
+      CLValue.newCLUInt32(view.getUint32(i * 4, true)),
+    );
+
+    expect(run(proxyArgs({ args: CLValue.newCLList(CLTypeUInt32, words) }))).toBeNull();
   });
 
   it('shows no target args when the session has no args', () => {
