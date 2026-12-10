@@ -1,5 +1,7 @@
 import {
   Args,
+  CLTypeString,
+  CLTypeUInt64,
   CLTypeUInt8,
   CLValue,
   Conversions,
@@ -98,5 +100,63 @@ describe('getTxSignatureRequestWasmProxyAction — arg groups and attached value
 
   it('shows an empty fiat value at a zero rate', () => {
     expect(run(proxyArgs(), '0')?.attachedValueFiat).toBe('');
+  });
+});
+
+const DUPLICATE_NAMES =
+  '02000000' +
+  '06000000616d6f756e74' +
+  '02000000' +
+  '0101' +
+  '08' +
+  '06000000616d6f756e74' +
+  '02000000' +
+  '0102' +
+  '08';
+
+const MAP_KEY_COLLISION =
+  '01000000' +
+  '010000006d' +
+  '1e000000' +
+  '02000000' +
+  '0100000061' +
+  '0100000000000000' +
+  '0100000061' +
+  '0200000000000000' +
+  '110a05';
+
+describe('getTxSignatureRequestWasmProxyAction — embedded args', () => {
+  it('accepts a well-formed map argument', () => {
+    const map = CLValue.newCLMap(CLTypeString, CLTypeUInt64);
+    map.map!.append(CLValue.newCLString('a'), CLValue.newCLUint64(1));
+    map.map!.append(CLValue.newCLString('b'), CLValue.newCLUint64(2));
+
+    const action = run(proxyArgs({ args: embeddedArgs({ m: map }) }));
+
+    expect(action?.type).toBe('WASM_PROXY');
+    expect(action?.args.m).toBeDefined();
+  });
+
+  it.each([
+    ['duplicate argument names', DUPLICATE_NAMES],
+    ['a repeated map key', MAP_KEY_COLLISION],
+    ['trailing bytes', `${ONE_AMOUNT_ARG}ff`],
+    ['truncated bytes', ONE_AMOUNT_ARG.slice(0, -4)],
+    ['an empty list', ''],
+  ])('is not a proxy action for %s', (_, hex) => {
+    expect(run(proxyArgs({ args: embedded(hex) }))).toBeNull();
+  });
+
+  it('is not a proxy action when args is not a byte list', () => {
+    expect(run(proxyArgs({ args: CLValue.newCLString('x') }))).toBeNull();
+  });
+
+  it('shows no target args when the session has no args', () => {
+    const rest: Record<string, CLValue> = proxyArgs();
+    delete rest.args;
+    const action = run(rest);
+
+    expect(action?.type).toBe('WASM_PROXY');
+    expect(action?.args).toEqual({});
   });
 });

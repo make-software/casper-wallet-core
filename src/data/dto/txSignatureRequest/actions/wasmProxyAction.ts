@@ -1,4 +1,4 @@
-import { Args, Conversions, Transaction, TypeID } from 'casper-js-sdk';
+import { Args, CLValue, Conversions, Transaction, TypeID } from 'casper-js-sdk';
 import {
   CSPR_COIN,
   IAccountInfo,
@@ -15,6 +15,27 @@ import { getTxSignatureRequestArgs } from './argumentsParser';
 import { getWasmProxyContractPackageHash } from '../common';
 import { getCsprFiatAmount } from '../../common';
 import { blake2b } from '@noble/hashes/blake2';
+
+function decodeEmbeddedArgs(value: CLValue): Maybe<Args> {
+  if (
+    value.type.getTypeID() !== TypeID.List ||
+    value.list?.type.elementsType.getTypeID() !== TypeID.U8
+  ) {
+    return null;
+  }
+
+  try {
+    const bytes = value.list.bytes().slice(4);
+    const parsed = Args.fromBytes(bytes);
+    const reserialised = parsed.toBytes();
+
+    return reserialised.length === bytes.length && reserialised.every((b, i) => b === bytes[i])
+      ? parsed
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 export function getTxSignatureRequestWasmProxyAction(
   tx: Transaction,
@@ -43,17 +64,16 @@ export function getTxSignatureRequestWasmProxyAction(
 
   const attachedValue = attached?.toString() ?? null;
 
-  let embeddedArgs: Args | null = null;
+  let embeddedArgs: Maybe<Args> = null;
 
   const argsToParse = new Map(wasmProxyArgs.args);
 
-  if (args && args.type.getTypeID() === TypeID.List) {
-    // TODO consider get rid of double conversion
-    embeddedArgs = Args.fromBytes(
-      Conversions.decodeBase16(
-        Conversions.encodeBase16(args?.list?.bytes() ?? new Uint8Array()).substring(8),
-      ),
-    );
+  if (args) {
+    embeddedArgs = decodeEmbeddedArgs(args);
+
+    if (!embeddedArgs) {
+      return null;
+    }
   }
 
   argsToParse.delete('args');
