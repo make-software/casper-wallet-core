@@ -181,3 +181,52 @@ describe('DeploysRepository', () => {
     });
   });
 });
+
+describe('account-info cache network', () => {
+  const page = { item_count: 0, page_count: 0, pages: [], data: [] };
+  const spyCache = (accountInfoRepository: AccountInfoRepository) => ({
+    scoped: jest.spyOn(accountInfoRepository, 'getAccountsInfoMapCache').mockReturnValue({}),
+    deprecated: jest.spyOn(accountInfoRepository, 'accountsInfoMapCache', 'get'),
+  });
+  const params = { network: 'testnet' as const, activePublicKey: PUBLIC_KEY, page: 1 };
+
+  it.each([
+    ['getDeploys', (r: DeploysRepository) => r.getDeploys(params)],
+    ['getCsprTransferDeploys', (r: DeploysRepository) => r.getCsprTransferDeploys(params)],
+    ['getCep18TransferDeploys', (r: DeploysRepository) => r.getCep18TransferDeploys(params)],
+    ['getTransactionsFeed', (r: DeploysRepository) => r.getTransactionsFeed(params)],
+  ])('%s reads the account-info cache of the request network', async (_, call) => {
+    const { http, repo, accountInfoRepository } = buildRepo();
+    http.get.mockResolvedValueOnce(page);
+    const { scoped, deprecated } = spyCache(accountInfoRepository);
+
+    await call(repo);
+
+    expect(scoped).toHaveBeenCalledWith('testnet');
+    expect(deprecated).not.toHaveBeenCalled();
+  });
+
+  it('getSingleDeploy reads the account-info cache of the request network after the feed enrichment', async () => {
+    const { http, repo, accountInfoRepository } = buildRepo();
+    http.get.mockResolvedValueOnce({ data: makeCloudDeploy() });
+    const { scoped, deprecated } = spyCache(accountInfoRepository);
+    const feed = jest.mocked(accountInfoRepository.getAccountInfoFromTransactionsFeed);
+
+    await repo.getSingleDeploy({ ...params, deployHash: 'd'.repeat(64) });
+
+    expect(scoped).toHaveBeenCalledWith('testnet');
+    expect(deprecated).not.toHaveBeenCalled();
+    expect(feed.mock.invocationCallOrder[0]).toBeLessThan(scoped.mock.invocationCallOrder[0]);
+  });
+
+  it('getTransactionsFeed reads the account-info cache after the feed enrichment', async () => {
+    const { http, repo, accountInfoRepository } = buildRepo();
+    http.get.mockResolvedValueOnce(page);
+    const { scoped } = spyCache(accountInfoRepository);
+    const feed = jest.mocked(accountInfoRepository.getAccountInfoFromTransactionsFeed);
+
+    await repo.getTransactionsFeed(params);
+
+    expect(feed.mock.invocationCallOrder[0]).toBeLessThan(scoped.mock.invocationCallOrder[0]);
+  });
+});

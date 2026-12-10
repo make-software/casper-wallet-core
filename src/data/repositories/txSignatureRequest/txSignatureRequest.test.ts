@@ -79,6 +79,22 @@ describe('TxSignatureRequestRepository', () => {
     expect(accountsSpy).toHaveBeenCalledWith(expect.objectContaining({ withProxyHeader: false }));
   });
 
+  it('reads the account-info cache of the transaction network', async () => {
+    const { repo, accountInfoRepository } = buildRepo();
+    jest.spyOn(accountInfoRepository, 'getAccountsInfo').mockResolvedValue({});
+    const scoped = jest.spyOn(accountInfoRepository, 'getAccountsInfoMapCache').mockReturnValue({});
+    const deprecated = jest.spyOn(accountInfoRepository, 'accountsInfoMapCache', 'get');
+    jest.spyOn(global, 'fetch').mockRejectedValue(new Error('offline'));
+
+    await repo.prepareSignatureRequest({
+      transactionJson: NATIVE_TRANSFER_TX,
+      signingPublicKeyHex: SIGNING_KEY,
+    });
+
+    expect(scoped).toHaveBeenCalledWith('testnet');
+    expect(deprecated).not.toHaveBeenCalled();
+  });
+
   it('returns a known error type', () => {
     expect(new InvalidTransactionJsonError('test')).toBeInstanceOf(Error);
   });

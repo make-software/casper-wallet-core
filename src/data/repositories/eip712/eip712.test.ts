@@ -353,9 +353,10 @@ describe('EIP712Repository', () => {
     const err = new Error('network');
     jest.spyOn(accountInfoRepository, 'getAccountsInfo').mockRejectedValue(err);
     jest.spyOn(contractPackageRepository, 'getContractPackage').mockResolvedValue(pkg);
-    jest
-      .spyOn(accountInfoRepository, 'accountsInfoMapCache', 'get')
+    const scoped = jest
+      .spyOn(accountInfoRepository, 'getAccountsInfoMapCache')
       .mockReturnValue({ [accountInfo.accountHash]: accountInfo });
+    const deprecated = jest.spyOn(accountInfoRepository, 'accountsInfoMapCache', 'get');
 
     const req = await r.prepareSignatureRequest({
       typedData: TYPED_DATA,
@@ -370,6 +371,10 @@ describe('EIP712Repository', () => {
       err,
       expect.stringContaining('getAccountsInfo'),
     );
+    expect(scoped).toHaveBeenCalledWith(
+      validationModule.resolveTypedDataEIP712Network(TYPED_DATA.domain),
+    );
+    expect(deprecated).not.toHaveBeenCalled();
   });
 
   it('keeps accounts when only getContractPackage throws (independent catches)', async () => {

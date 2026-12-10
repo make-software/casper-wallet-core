@@ -159,7 +159,7 @@ export class TxSignatureRequestRepository implements ITxSignatureRequestReposito
         network,
         signingPublicKeyHex,
         csprFiatRate,
-        accountInfoMap: this._accountInfoRepository.accountsInfoMapCache,
+        accountInfoMap: this._accountInfoRepository.getAccountsInfoMapCache(network),
         contractPackage,
         collectionContractPackage,
         rpcAccountInfo: rpcSenderAccountInfo,
