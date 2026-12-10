@@ -101,6 +101,12 @@ export interface ITxSignatureRequestCep18Action
   readonly contractPackageHash: Maybe<string>;
   readonly contractHash: Maybe<string>;
   readonly contractLink: Maybe<string>;
+  /** Token owner for `transfer_from` and `burn`, as the transaction carries it; otherwise null. */
+  readonly ownerKey: Maybe<string>;
+  readonly ownerKeyType: Maybe<AccountKeyType>;
+  readonly ownerAccountInfo: Maybe<IAccountInfo>;
+  /** Arguments the card does not show elsewhere, keyed by argument name. */
+  readonly args: Record<string, ITxSignatureRequestArg>;
 }
 
 export interface ITxSignatureRequestNFTAction

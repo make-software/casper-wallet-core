@@ -1,7 +1,10 @@
+import { KeyAlgorithm, PrivateKey } from 'casper-js-sdk';
 import { getAccountHashesFromTxSignatureRequest } from './common';
+import { getHashByType } from '../common';
 import type { ITxSignatureRequest } from '../../../domain';
 
 const PUBLIC_KEY = '0106956df3aba7115e28271d053205ec7f33cab259f8e2da2f38150f0ece65a2a8';
+const OWNER_KEY = PrivateKey.generate(KeyAlgorithm.ED25519).publicKey.toHex();
 
 const baseRequest = (overrides: Partial<ITxSignatureRequest> = {}): ITxSignatureRequest =>
   ({
@@ -41,6 +44,23 @@ describe('getAccountHashesFromTxSignatureRequest', () => {
       }),
     );
     expect(hashes.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('includes the owner of a CEP18 action', () => {
+    const hashes = getAccountHashesFromTxSignatureRequest(
+      baseRequest({
+        action: {
+          type: 'CEP18',
+          recipientKey: '',
+          recipientKeyType: 'accountHash',
+          ownerKey: OWNER_KEY,
+          ownerKeyType: 'publicKey',
+          args: {},
+        } as never,
+      }),
+    );
+
+    expect(hashes).toContain(getHashByType(OWNER_KEY, 'publicKey'));
   });
 
   it('includes validators for AUCTION action', () => {

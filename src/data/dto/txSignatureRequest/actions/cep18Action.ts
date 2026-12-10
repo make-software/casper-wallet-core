@@ -1,14 +1,10 @@
 import { Transaction } from 'casper-js-sdk';
-import {
-  IAccountInfo,
-  ICep18Deploy,
-  IContractPackage,
-  ITxSignatureRequestCep18Action,
-} from '../../../../domain';
+import { IAccountInfo, IContractPackage, ITxSignatureRequestCep18Action } from '../../../../domain';
 import { Maybe } from '../../../../typings';
 import { formatTokenBalance, getDecimalTokenBalance } from '../../../../utils';
 import { getAccountKeyDataFromCLValue, getContractInfo } from '../common';
 import { getAccountInfoFromMap } from '../../common';
+import { getTxSignatureRequestArgs } from './argumentsParser';
 
 export function getTxSignatureRequestCep18Action(
   tx: Transaction,
@@ -21,7 +17,9 @@ export function getTxSignatureRequestCep18Action(
 
   const amount = tx.args.getByName('amount')?.toString() ?? '0';
 
-  const { recipientKey, recipientKeyType } = getCep18RecipientKeyAndType(tx);
+  const { recipient, owner, consumed } = getCep18Parties(tx);
+  const recipientKey = recipient?.accountKey ?? '';
+  const recipientKeyType = recipient?.keyType ?? 'accountHash';
 
   const recipientAccountInfo = getAccountInfoFromMap(
     accountInfoMap,
@@ -42,21 +40,52 @@ export function getTxSignatureRequestCep18Action(
     type: 'CEP18',
     entryPoint: tx.entryPoint.customEntryPoint ?? '',
     iconUrl: contractPackage?.iconUrl ?? null,
+    ownerKey: owner?.accountKey ?? null,
+    ownerKeyType: owner?.keyType ?? null,
+    ownerAccountInfo: owner
+      ? getAccountInfoFromMap(accountInfoMap, owner.accountKey, owner.keyType)
+      : null,
+    args: Object.fromEntries(
+      Object.entries(getTxSignatureRequestArgs(tx.args, accountInfoMap, tx.chainName)).filter(
+        ([name]) => !consumed.has(name),
+      ),
+    ),
     ...getContractInfo(tx, contractPackage),
   };
 }
 
-function getCep18RecipientKeyAndType(
-  tx: Transaction,
-): Pick<ICep18Deploy, 'recipientKey' | 'recipientKeyType'> {
-  const recipient = getAccountKeyDataFromCLValue(tx.args.getByName('recipient'));
-  const owner = getAccountKeyDataFromCLValue(tx.args.getByName('owner'));
-  const spender = getAccountKeyDataFromCLValue(tx.args.getByName('spender'));
-
-  const info = recipient ?? owner ?? spender;
-
-  return {
-    recipientKey: info?.accountKey ?? '',
-    recipientKeyType: info?.keyType ?? 'accountHash',
+/** Argument names holding each party of a CEP-18 entry point; null when the entry point has none. */
+export const CEP18_PARTY_ARGS: Record<string, { recipient: Maybe<string>; owner: Maybe<string> }> =
+  {
+    transfer: { recipient: 'recipient', owner: null },
+    transfer_from: { recipient: 'recipient', owner: 'owner' },
+    approve: { recipient: 'spender', owner: null },
+    increase_allowance: { recipient: 'spender', owner: null },
+    decrease_allowance: { recipient: 'spender', owner: null },
+    mint: { recipient: 'owner', owner: null },
+    burn: { recipient: null, owner: 'owner' },
   };
+
+function getCep18Parties(tx: Transaction) {
+  const entryPoint = (tx.entryPoint.customEntryPoint ?? '').toLowerCase();
+  const partyArgs = CEP18_PARTY_ARGS[entryPoint] ?? { recipient: null, owner: null };
+
+  const recipient = partyArgs.recipient
+    ? getAccountKeyDataFromCLValue(tx.args.getByName(partyArgs.recipient))
+    : null;
+  const owner = partyArgs.owner
+    ? getAccountKeyDataFromCLValue(tx.args.getByName(partyArgs.owner))
+    : null;
+
+  const consumed = new Set<string>(['amount']);
+
+  if (recipient && partyArgs.recipient) {
+    consumed.add(partyArgs.recipient);
+  }
+
+  if (owner && partyArgs.owner) {
+    consumed.add(partyArgs.owner);
+  }
+
+  return { recipient, owner, consumed };
 }

@@ -146,6 +146,17 @@ export const getAccountHashesFromTxSignatureRequest = (
     );
   }
 
+  if (isTxSignatureRequestCep18Action(signatureRequest.action)) {
+    const { ownerKey, ownerKeyType, args } = signatureRequest.action;
+
+    if (ownerKey) {
+      hashes.push(getHashByType(ownerKey, ownerKeyType));
+    }
+
+    const accountsData = findAccountLinksOnArgs(args);
+    hashes.push(...accountsData.map(data => getHashByType(data.accountKey, data.keyType)));
+  }
+
   if (isTxSignatureRequestAuctionAction(signatureRequest.action)) {
     hashes.push(
       getHashByType(
