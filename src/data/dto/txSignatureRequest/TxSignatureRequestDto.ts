@@ -1,4 +1,4 @@
-import { Transaction, TransactionEntryPointEnum, StateGetAccountInfo } from 'casper-js-sdk';
+import { Transaction, TransactionEntryPointEnum, StateGetAccountInfo, TypeID } from 'casper-js-sdk';
 
 import {
   AccountKeyType,
@@ -136,7 +136,9 @@ export function getTxSignatureRequestAction(
   isWasmProxyOnApi: boolean,
 ): ITxSignatureRequestActionUnion {
   const entryPointType: TransactionEntryPointEnum = tx.entryPoint.type;
-  const contractTypeId = contractPackage?.latestVersionContractTypeId;
+  const contractTypeId = callsLatestPackageVersion(tx)
+    ? contractPackage?.latestVersionContractTypeId
+    : null;
 
   switch (entryPointType) {
     case TransactionEntryPointEnum.Transfer:
@@ -194,7 +196,10 @@ export function getTxSignatureRequestAction(
           contractPackage,
           collectionContractPackage,
         );
-      } else if (isCep18Action(tx.entryPoint.customEntryPoint ?? '', contractTypeId)) {
+      } else if (
+        isCep18Action(tx.entryPoint.customEntryPoint ?? '', contractTypeId) &&
+        hasCep18Amount(tx)
+      ) {
         return getTxSignatureRequestCep18Action(tx, accountInfoMap, contractPackage);
       } else if (isNftAction(tx.entryPoint.customEntryPoint ?? '', contractTypeId)) {
         return getTxSignatureRequestNFTAction(
@@ -210,6 +215,22 @@ export function getTxSignatureRequestAction(
     default:
       return getTxSignatureRequestUnknownContractAction(tx, accountInfoMap, contractPackage);
   }
+}
+
+const CEP18_AMOUNT_TYPES = [TypeID.U128, TypeID.U256, TypeID.U512];
+
+function hasCep18Amount(tx: Transaction): boolean {
+  const amount = tx.args.getByName('amount');
+
+  return !amount || CEP18_AMOUNT_TYPES.includes(amount.type.getTypeID());
+}
+
+function callsLatestPackageVersion(tx: Transaction): boolean {
+  const byPackageHash = tx.target.stored?.id?.byPackageHash;
+
+  return (
+    !!byPackageHash && byPackageHash.version == null && byPackageHash.protocolVersionMajor == null
+  );
 }
 
 function getTxMemo(tx: Transaction): Maybe<string> {

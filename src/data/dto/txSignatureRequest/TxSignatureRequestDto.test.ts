@@ -7,10 +7,22 @@
  * when an external dApp sends a signing request — so we exercise real on-chain shapes
  * without needing a running wallet/playground.
  */
-import { Transaction } from 'casper-js-sdk';
+import {
+  Args,
+  CLValue,
+  ContractCallBuilder,
+  Key,
+  KeyAlgorithm,
+  PrivateKey,
+  Transaction,
+} from 'casper-js-sdk';
 import * as fs from 'fs';
 import * as path from 'path';
-import { TxSignatureRequestDto, type TxSignatureRequestDtoProps } from './TxSignatureRequestDto';
+import {
+  getTxSignatureRequestAction,
+  TxSignatureRequestDto,
+  type TxSignatureRequestDtoProps,
+} from './TxSignatureRequestDto';
 import {
   isTxSignatureRequestAssociatedKeysAction,
   isTxSignatureRequestAuctionAction,
@@ -178,6 +190,28 @@ describe('TxSignatureRequestDto — action mapping per fixture', () => {
       }
     });
 
+    it('classifies a CEP18 transfer by its target when the token symbol is CSPR', () => {
+      const contractPackageHash =
+        '7fd113f60890c8ea77daf90880852f544b618c62315bcfd2dd93304c389fa19d';
+      const dto = baseDto('cep18-transfer', {
+        contractPackage: {
+          id: 'cep18-pkg',
+          contractPackageHash,
+          name: 'Fake CSPR',
+          symbol: 'CSPR',
+          decimals: 18,
+          iconUrl: null,
+          latestVersionContractTypeId: 2,
+        },
+      });
+      expect(isTxSignatureRequestCep18Action(dto.action)).toBe(true);
+      if (isTxSignatureRequestCep18Action(dto.action)) {
+        expect(dto.action.type).toBe('CEP18');
+        expect(dto.action.contractPackageHash).toBe(contractPackageHash);
+        expect(dto.action.symbol).toBe('CSPR');
+      }
+    });
+
     it('shows a CEP18 amount raw and without a symbol when the token decimals are unknown', () => {
       const dto = baseDto('cep18-transfer', {
         contractPackage: {
@@ -275,5 +309,150 @@ describe('TxSignatureRequestDto — action mapping per fixture', () => {
       const dto = baseDto(name);
       expect(dto.rawJson).toContain('"chain_name"');
     });
+  });
+});
+
+describe('getTxSignatureRequestAction — target version', () => {
+  const PACKAGE_HASH = 'ab'.repeat(32);
+  const CONTRACT_HASH = 'cd'.repeat(32);
+  const sender = PrivateKey.generate(KeyAlgorithm.ED25519).publicKey;
+
+  const pkg = (latestVersionContractTypeId: number) => ({
+    id: PACKAGE_HASH,
+    contractPackageHash: PACKAGE_HASH,
+    name: 'Token',
+    symbol: 'TKN',
+    decimals: 2,
+    hasDecimals: true,
+    iconUrl: null,
+    latestVersionContractTypeId,
+  });
+
+  const build = (target: (b: ContractCallBuilder) => ContractCallBuilder, entryPoint: string) =>
+    target(new ContractCallBuilder())
+      .entryPoint(entryPoint)
+      .from(sender)
+      .chainName('casper-test')
+      .payment(2_500_000_000)
+      .runtimeArgs(
+        Args.fromMap({
+          recipient: CLValue.newCLKey(Key.newKey(`account-hash-${'ee'.repeat(32)}`)),
+          amount: CLValue.newCLUInt256('1000'),
+        }),
+      )
+      .build();
+
+  const actionFor = (tx: Transaction, typeId: number) =>
+    getTxSignatureRequestAction(tx, '0', 'testnet', sender.toHex(), {}, pkg(typeId), null, false);
+
+  it('classifies an unpinned package call by the latest version type', () => {
+    const action = actionFor(
+      build(b => b.byPackageHash(PACKAGE_HASH), 'transfer'),
+      2,
+    );
+    expect(action.type).toBe('CEP18');
+  });
+
+  it('shows a call pinned to a package version as an unknown contract call, not CEP18', () => {
+    const action = actionFor(
+      build(b => b.byPackageHash(PACKAGE_HASH, 1), 'transfer'),
+      2,
+    );
+    expect(isTxSignatureRequestUnknownContractAction(action)).toBe(true);
+  });
+
+  it('shows a call pinned to a protocol major version as an unknown contract call, not CEP18', () => {
+    const tx = Transaction.fromJSON(
+      build(b => b.byPackageHash(PACKAGE_HASH, undefined, 1), 'transfer').toJSON(),
+    );
+
+    expect(tx.target.stored?.id?.byPackageHash?.protocolVersionMajor).toBe(1);
+    expect(isTxSignatureRequestUnknownContractAction(actionFor(tx, 2))).toBe(true);
+  });
+
+  it('shows a call by contract hash as an unknown contract call, not CEP18', () => {
+    const action = actionFor(
+      build(b => b.byHash(CONTRACT_HASH), 'transfer'),
+      2,
+    );
+    expect(isTxSignatureRequestUnknownContractAction(action)).toBe(true);
+  });
+
+  it('shows a call pinned to a package version as an unknown contract call, not NFT', () => {
+    const action = actionFor(
+      build(b => b.byPackageHash(PACKAGE_HASH, 1), 'burn'),
+      7,
+    );
+    expect(isTxSignatureRequestUnknownContractAction(action)).toBe(true);
+  });
+
+  it('shows a call by contract hash as an unknown contract call, not NFT', () => {
+    const action = actionFor(
+      build(b => b.byHash(CONTRACT_HASH), 'burn'),
+      7,
+    );
+    expect(isTxSignatureRequestUnknownContractAction(action)).toBe(true);
+  });
+});
+
+describe('getTxSignatureRequestAction — CEP-18 amount type', () => {
+  const PACKAGE_HASH = 'ab'.repeat(32);
+  const sender = PrivateKey.generate(KeyAlgorithm.ED25519).publicKey;
+  const pkg = {
+    id: PACKAGE_HASH,
+    contractPackageHash: PACKAGE_HASH,
+    name: 'Token',
+    symbol: 'TKN',
+    decimals: 9,
+    hasDecimals: true,
+    iconUrl: null,
+    latestVersionContractTypeId: 2,
+  };
+
+  const actionFor = (amount?: CLValue) => {
+    const args: Record<string, CLValue> = {
+      spender: CLValue.newCLKey(Key.newKey(`account-hash-${'ee'.repeat(32)}`)),
+    };
+    if (amount) {
+      args.amount = amount;
+    }
+
+    const tx = new ContractCallBuilder()
+      .byPackageHash(PACKAGE_HASH)
+      .entryPoint('approve')
+      .from(sender)
+      .chainName('casper-test')
+      .payment(2_500_000_000)
+      .runtimeArgs(Args.fromMap(args))
+      .build();
+
+    return getTxSignatureRequestAction(tx, '0', 'testnet', sender.toHex(), {}, pkg, null, false);
+  };
+
+  it('shows a U256 amount as a CEP18 action', () => {
+    const action = actionFor(CLValue.newCLUInt256('1000'));
+
+    expect(isTxSignatureRequestCep18Action(action) && action.amount).toBe('1000');
+  });
+
+  it.each([
+    ['U128', CLValue.newCLUInt128('1000')],
+    ['U512', CLValue.newCLUInt512('1000')],
+  ])('shows a %s amount as a CEP18 action', (_, amount) => {
+    const action = actionFor(amount);
+
+    expect(isTxSignatureRequestCep18Action(action) && action.amount).toBe('1000');
+  });
+
+  it('shows a call whose amount is not an unsigned integer as an unknown contract call', () => {
+    const action = actionFor(CLValue.newCLInt64('-249'));
+
+    expect(isTxSignatureRequestUnknownContractAction(action)).toBe(true);
+  });
+
+  it('keeps a call with no amount as a CEP18 action with amount 0', () => {
+    const action = actionFor();
+
+    expect(isTxSignatureRequestCep18Action(action) && action.amount).toBe('0');
   });
 });

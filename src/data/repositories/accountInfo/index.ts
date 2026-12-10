@@ -13,7 +13,7 @@ import {
   IGetAccountsBalancesParams,
   CasperNetwork,
 } from '../../../domain';
-import type { IHttpDataProvider } from '../../../domain';
+import type { IHttpDataProvider, ILogger } from '../../../domain';
 import { AccountsInfoDto } from '../../dto/accountInfo';
 import { CsprBalanceDto } from '../../dto/tokens';
 import { ICloudResolveFromCsprNameResponse, IGetAccountsInfoResponse } from './types';
@@ -29,6 +29,7 @@ export class AccountInfoRepository implements IAccountInfoRepository {
   constructor(
     private _httpProvider: IHttpDataProvider,
     private _casperWalletApiUrl: Record<CasperNetwork, string>,
+    private _log?: ILogger,
   ) {}
 
   private _accountsInfoMapCache = new LRUCache<string, IAccountInfo>({
@@ -61,7 +62,13 @@ export class AccountInfoRepository implements IAccountInfoRepository {
 
       const remoteAccountsInfo =
         resp?.data
-          .map(acc => AccountsInfoDto.fromGetAccountsInfoResponse(network, acc))
+          .map(acc =>
+            this._reportDroppedPublicKey(
+              acc.public_key,
+              AccountsInfoDto.fromGetAccountsInfoResponse(network, acc),
+              'getAccountsInfo',
+            ),
+          )
           .reduce<Record<string, IAccountInfo>>(
             (acc, cur) => ({
               ...acc,
@@ -136,7 +143,11 @@ export class AccountInfoRepository implements IAccountInfoRepository {
 
       return isExpired(resp?.data?.expires_at)
         ? null
-        : AccountsInfoDto.fromCsprNameResolution(network, resp?.data);
+        : this._reportDroppedPublicKey(
+            resp?.data?.resolved_public_key,
+            AccountsInfoDto.fromCsprNameResolution(network, resp?.data),
+            'resolveAccountFromCsprName',
+          );
     } catch (e) {
       if (e instanceof HttpClientNotFoundError) {
         return null;
@@ -197,6 +208,21 @@ export class AccountInfoRepository implements IAccountInfoRepository {
 
     return remoteAccountsInfo;
   };
+
+  private _reportDroppedPublicKey(
+    apiPublicKey: Maybe<string> | undefined,
+    accountInfo: AccountsInfoDto,
+    source: string,
+  ): AccountsInfoDto {
+    if (apiPublicKey && !accountInfo.publicKey) {
+      this._log?.reportError(
+        new Error(`API public key ${apiPublicKey} does not hash to ${accountInfo.accountHash}`),
+        `AccountInfoRepository.${source}: dropped mismatched public key`,
+      );
+    }
+
+    return accountInfo;
+  }
 
   private _processError(e: unknown, type: keyof IAccountInfoRepository): never {
     if (isAccountInfoError(e)) {

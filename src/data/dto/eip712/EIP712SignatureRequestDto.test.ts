@@ -259,6 +259,63 @@ describe('EIP712SignatureRequestDto', () => {
       expect(d.enrichment.contractPackage).toBe('partial');
     });
 
+    it.each([19, 255, 2.5, -1])(
+      'leaves the amount raw for a CEP-18 package with out-of-range decimals (%s)',
+      decimals => {
+        const d = new EIP712SignatureRequestDto({
+          typedData,
+          signingPublicKeyHex: SIGNING_PK,
+          network: 'mainnet',
+          digest: '0xd7',
+          accountInfoMap: {},
+          contractPackageMap: {
+            [PKG_HASH]: { ...contractPackage, latestVersionContractTypeId: 2, decimals },
+          },
+          enrichment: { accounts: 'ok', contractPackage: 'ok' },
+        });
+        expect(amountRow(d)).toMatchObject({ displayValue: '1000', token: null });
+        expect(d.enrichment.contractPackage).toBe('partial');
+      },
+    );
+
+    it('applies CEP-18 decimals of 0', () => {
+      const d = new EIP712SignatureRequestDto({
+        typedData,
+        signingPublicKeyHex: SIGNING_PK,
+        network: 'mainnet',
+        digest: '0xd9',
+        accountInfoMap: {},
+        contractPackageMap: {
+          [PKG_HASH]: { ...contractPackage, latestVersionContractTypeId: 2, decimals: 0 },
+        },
+        enrichment: { accounts: 'ok', contractPackage: 'ok' },
+      });
+      expect(amountRow(d)).toMatchObject({
+        value: '1000',
+        token: { contractPackageHash: PKG_HASH, symbol: 'MTK', decimals: 0 },
+      });
+      expect(d.enrichment.contractPackage).toBe('ok');
+    });
+
+    it('applies CEP-18 decimals at the upper bound of 18', () => {
+      const d = new EIP712SignatureRequestDto({
+        typedData,
+        signingPublicKeyHex: SIGNING_PK,
+        network: 'mainnet',
+        digest: '0xd8',
+        accountInfoMap: {},
+        contractPackageMap: {
+          [PKG_HASH]: { ...contractPackage, latestVersionContractTypeId: 2, decimals: 18 },
+        },
+        enrichment: { accounts: 'ok', contractPackage: 'ok' },
+      });
+      expect(amountRow(d)).toMatchObject({
+        value: '1000',
+        token: { contractPackageHash: PKG_HASH, symbol: 'MTK', decimals: 18 },
+      });
+      expect(d.enrichment.contractPackage).toBe('ok');
+    });
+
     it('marks the amount row with isAmount and keeps the number presentation', () => {
       expect(amountRow(build(2))).toMatchObject({ presentation: 'number', isAmount: true });
     });
