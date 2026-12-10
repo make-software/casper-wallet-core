@@ -1,6 +1,12 @@
 import { DeploysRepository } from './index';
 import { AccountInfoRepository } from '../accountInfo';
-import { createMockHttpProvider, makeCloudDeploy } from '../../../__test-utils__';
+import {
+  createMockHttpProvider,
+  makeAccountsInfoResponse,
+  makeCloudDeploy,
+} from '../../../__test-utils__';
+import { getAccountHashFromPublicKey } from '../../../utils/casperSdk/accountHash';
+import type { ExtendedCloudDeploy } from './types';
 import {
   CasperWalletApiByNetworkUrl,
   DeploysError,
@@ -179,5 +185,112 @@ describe('DeploysRepository', () => {
         expect.objectContaining({ withProxyHeader: false }),
       );
     });
+  });
+});
+
+describe('account-info cache network', () => {
+  const page = { item_count: 0, page_count: 0, pages: [], data: [] };
+  const spyCache = (accountInfoRepository: AccountInfoRepository) => ({
+    scoped: jest.spyOn(accountInfoRepository, 'getAccountsInfoMapCache').mockReturnValue({}),
+    deprecated: jest.spyOn(accountInfoRepository, 'accountsInfoMapCache', 'get'),
+  });
+  const params = { network: 'testnet' as const, activePublicKey: PUBLIC_KEY, page: 1 };
+
+  it.each([
+    ['getDeploys', (r: DeploysRepository) => r.getDeploys(params)],
+    ['getCsprTransferDeploys', (r: DeploysRepository) => r.getCsprTransferDeploys(params)],
+    ['getCep18TransferDeploys', (r: DeploysRepository) => r.getCep18TransferDeploys(params)],
+    ['getTransactionsFeed', (r: DeploysRepository) => r.getTransactionsFeed(params)],
+  ])('%s reads the account-info cache of the request network', async (_, call) => {
+    const { http, repo, accountInfoRepository } = buildRepo();
+    http.get.mockResolvedValueOnce(page);
+    const { scoped, deprecated } = spyCache(accountInfoRepository);
+
+    await call(repo);
+
+    expect(scoped).toHaveBeenCalledWith('testnet');
+    expect(deprecated).not.toHaveBeenCalled();
+  });
+
+  it('getSingleDeploy reads the account-info cache of the request network after the feed enrichment', async () => {
+    const { http, repo, accountInfoRepository } = buildRepo();
+    http.get.mockResolvedValueOnce({ data: makeCloudDeploy() });
+    const { scoped, deprecated } = spyCache(accountInfoRepository);
+    const feed = jest.mocked(accountInfoRepository.getAccountInfoFromTransactionsFeed);
+
+    await repo.getSingleDeploy({ ...params, deployHash: 'd'.repeat(64) });
+
+    expect(scoped).toHaveBeenCalledWith('testnet');
+    expect(deprecated).not.toHaveBeenCalled();
+    expect(feed.mock.invocationCallOrder[0]).toBeLessThan(scoped.mock.invocationCallOrder[0]);
+  });
+
+  it.each([
+    ['getDeploys', (r: DeploysRepository) => r.getDeploys(params)],
+    ['getCsprTransferDeploys', (r: DeploysRepository) => r.getCsprTransferDeploys(params)],
+    ['getCep18TransferDeploys', (r: DeploysRepository) => r.getCep18TransferDeploys(params)],
+  ])('%s reads the account-info cache after getAccountsInfo', async (_, call) => {
+    const { http, repo, accountInfoRepository } = buildRepo();
+    http.get.mockResolvedValueOnce(page);
+    const { scoped } = spyCache(accountInfoRepository);
+    const fetch = jest.mocked(accountInfoRepository.getAccountsInfo);
+
+    await call(repo);
+
+    expect(fetch.mock.invocationCallOrder[0]).toBeLessThan(scoped.mock.invocationCallOrder[0]);
+  });
+
+  describe('with a real account-info repository', () => {
+    const callerHash = getAccountHashFromPublicKey(PUBLIC_KEY);
+    const feedItem = makeCloudDeploy({
+      caller_public_key: PUBLIC_KEY,
+      caller_hash: callerHash,
+      caller_cspr_name: 'test.cspr',
+    } as Partial<ExtendedCloudDeploy>);
+
+    const buildWarmRepo = async () => {
+      const http = createMockHttpProvider();
+      const accountInfoRepository = new AccountInfoRepository(http, CasperWalletApiByNetworkUrl);
+      const repo = new DeploysRepository(http, accountInfoRepository, CasperWalletApiByNetworkUrl);
+      http.post
+        .mockResolvedValueOnce({
+          data: [makeAccountsInfoResponse({ account_hash: callerHash, cspr_name: 'main.cspr' })],
+        })
+        .mockResolvedValue({ data: [] });
+      await accountInfoRepository.getAccountsInfo({
+        network: 'mainnet',
+        accountHashes: [callerHash],
+      });
+      return { http, repo };
+    };
+
+    it('getTransactionsFeed shows the caller info the feed returned for the request network', async () => {
+      const { http, repo } = await buildWarmRepo();
+      http.get.mockResolvedValueOnce({ ...page, item_count: 1, data: [feedItem] });
+
+      const out = await repo.getTransactionsFeed(params);
+
+      expect(out.data[0].callerAccountInfo?.csprName).toBe('test.cspr');
+    });
+
+    it('getSingleDeploy shows the caller info the feed returned for the request network', async () => {
+      const { http, repo } = await buildWarmRepo();
+      http.get.mockResolvedValueOnce({ data: feedItem });
+
+      const out = await repo.getSingleDeploy({ ...params, deployHash: 'd'.repeat(64) });
+
+      expect(out?.callerAccountInfo?.csprName).toBe('test.cspr');
+    });
+  });
+
+  it('getTransactionsFeed reads the account-info cache after the feed enrichment', async () => {
+    const { http, repo, accountInfoRepository } = buildRepo();
+    http.get.mockResolvedValueOnce(page);
+    const { scoped } = spyCache(accountInfoRepository);
+    const feed = jest.mocked(accountInfoRepository.getAccountInfoFromTransactionsFeed);
+
+    await repo.getTransactionsFeed(params);
+
+    expect(feed.mock.invocationCallOrder[0]).toBeLessThan(scoped.mock.invocationCallOrder[0]);
   });
 });

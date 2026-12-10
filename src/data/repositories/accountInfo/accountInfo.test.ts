@@ -11,6 +11,7 @@ import {
   CasperWalletApiByNetworkUrl,
   HttpClientNotFoundError,
 } from '../../../domain';
+import type { ICloudTransactionFeedItem } from '../deploys';
 
 const makeLogger = () => ({
   log: jest.fn(),
@@ -176,6 +177,86 @@ describe('AccountInfoRepository', () => {
       const repo = new AccountInfoRepository(createMockHttpProvider(), CasperWalletApiByNetworkUrl);
       const out = await repo.getAccountInfoFromTransactionsFeed([], 'mainnet');
       expect(out).toEqual({});
+    });
+  });
+
+  describe('network-scoped cache', () => {
+    const H = 'c'.repeat(64);
+    const record = (csprName: string) =>
+      makeAccountsInfoResponse({ account_hash: H, cspr_name: csprName });
+
+    it('fetches a hash on testnet that is cached for mainnet and does not serve the mainnet record', async () => {
+      const http = createMockHttpProvider();
+      http.post
+        .mockResolvedValueOnce({ data: [record('main.cspr')] })
+        .mockResolvedValueOnce({ data: [] });
+      const repo = new AccountInfoRepository(http, CasperWalletApiByNetworkUrl);
+
+      await repo.getAccountsInfo({ network: 'mainnet', accountHashes: [H] });
+      const out = await repo.getAccountsInfo({ network: 'testnet', accountHashes: [H] });
+
+      expect(http.post).toHaveBeenLastCalledWith(
+        expect.objectContaining({ data: { account_hashes: [H] } }),
+      );
+      expect(out[H]).toBeUndefined();
+    });
+
+    it('serves a hash from the cache on the network it was fetched on', async () => {
+      const http = createMockHttpProvider();
+      http.post
+        .mockResolvedValueOnce({ data: [record('main.cspr')] })
+        .mockResolvedValueOnce({ data: [] });
+      const repo = new AccountInfoRepository(http, CasperWalletApiByNetworkUrl);
+
+      await repo.getAccountsInfo({ network: 'mainnet', accountHashes: [H] });
+      const out = await repo.getAccountsInfo({ network: 'mainnet', accountHashes: [H] });
+
+      expect(http.post).toHaveBeenLastCalledWith(
+        expect.objectContaining({ data: { account_hashes: [] } }),
+      );
+      expect(out[H].csprName).toBe('main.cspr');
+    });
+
+    it('getAccountsInfoMapCache returns only the given network entries', async () => {
+      const http = createMockHttpProvider();
+      http.post
+        .mockResolvedValueOnce({ data: [record('main.cspr')] })
+        .mockResolvedValueOnce({ data: [record('test.cspr')] });
+      const repo = new AccountInfoRepository(http, CasperWalletApiByNetworkUrl);
+
+      await repo.getAccountsInfo({ network: 'mainnet', accountHashes: [H] });
+      await repo.getAccountsInfo({ network: 'testnet', accountHashes: [H] });
+
+      expect(repo.getAccountsInfoMapCache('mainnet')[H].csprName).toBe('main.cspr');
+      expect(repo.getAccountsInfoMapCache('testnet')[H].csprName).toBe('test.cspr');
+      expect(repo.getAccountsInfoMapCache('devnet')).toEqual({});
+    });
+
+    it('caches transactions-feed account info under the feed network only', async () => {
+      const repo = new AccountInfoRepository(createMockHttpProvider(), CasperWalletApiByNetworkUrl);
+      const item = {
+        caller_hash: H,
+        caller_cspr_name: 'feed.cspr',
+      } as unknown as ICloudTransactionFeedItem;
+
+      await repo.getAccountInfoFromTransactionsFeed([item], 'testnet');
+
+      expect(repo.getAccountsInfoMapCache('testnet')[H].csprName).toBe('feed.cspr');
+      expect(repo.getAccountsInfoMapCache('mainnet')[H]).toBeUndefined();
+    });
+
+    it('deprecated accountsInfoMapCache keys by hash with the most recently used network winning', async () => {
+      const http = createMockHttpProvider();
+      http.post
+        .mockResolvedValueOnce({ data: [record('main.cspr')] })
+        .mockResolvedValueOnce({ data: [record('test.cspr')] });
+      const repo = new AccountInfoRepository(http, CasperWalletApiByNetworkUrl);
+
+      await repo.getAccountsInfo({ network: 'mainnet', accountHashes: [H] });
+      await repo.getAccountsInfo({ network: 'testnet', accountHashes: [H] });
+
+      expect(Object.keys(repo.accountsInfoMapCache)).toEqual([H]);
+      expect(repo.accountsInfoMapCache[H].csprName).toBe('test.cspr');
     });
   });
 });

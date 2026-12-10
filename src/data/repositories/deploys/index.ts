@@ -73,18 +73,13 @@ export class DeploysRepository implements IDeploysRepository {
         withProxyHeader,
       });
 
+      const accountInfoMap = this._accountInfoRepository.getAccountsInfoMapCache(network);
+
       return {
         itemCount: resp.item_count,
         pageCount: resp.page_count,
         pages: resp.pages,
-        data: resp.data.map(d =>
-          processDeploy(
-            activePublicKey,
-            network,
-            this._accountInfoRepository.accountsInfoMapCache,
-            d,
-          ),
-        ),
+        data: resp.data.map(d => processDeploy(activePublicKey, network, accountInfoMap, d)),
       };
     } catch (e) {
       this._processError(e, 'getDeploys');
@@ -126,18 +121,13 @@ export class DeploysRepository implements IDeploysRepository {
         withProxyHeader,
       });
 
+      const accountInfoMap = this._accountInfoRepository.getAccountsInfoMapCache(network);
+
       return {
         itemCount: resp.item_count,
         pageCount: resp.page_count,
         pages: resp.pages,
-        data: resp.data.map(
-          d =>
-            new CsprTransferDeployDto(
-              activePublicKey,
-              d,
-              this._accountInfoRepository.accountsInfoMapCache,
-            ),
-        ),
+        data: resp.data.map(d => new CsprTransferDeployDto(activePublicKey, d, accountInfoMap)),
       };
     } catch (e) {
       this._processError(e, 'getCsprTransferDeploys');
@@ -175,12 +165,9 @@ export class DeploysRepository implements IDeploysRepository {
         await this._accountInfoRepository.getAccountInfoFromTransactionsFeed([resp.data], network);
       }
 
-      return processDeploy(
-        activePublicKey,
-        network,
-        this._accountInfoRepository.accountsInfoMapCache,
-        resp?.data,
-      );
+      const accountInfoMap = this._accountInfoRepository.getAccountsInfoMapCache(network);
+
+      return processDeploy(activePublicKey, network, accountInfoMap, resp?.data);
     } catch (e) {
       if (e instanceof HttpClientNotFoundError) {
         // A common case when an api has not yet received information from the block
@@ -231,18 +218,13 @@ export class DeploysRepository implements IDeploysRepository {
         withProxyHeader,
       });
 
+      const accountInfoMap = this._accountInfoRepository.getAccountsInfoMapCache(network);
+
       return {
         itemCount: resp.item_count,
         pageCount: resp.page_count,
         pages: resp.pages,
-        data: resp.data.map(
-          d =>
-            new Cep18TransferDeployDto(
-              activePublicKey,
-              d,
-              this._accountInfoRepository.accountsInfoMapCache,
-            ),
-        ),
+        data: resp.data.map(d => new Cep18TransferDeployDto(activePublicKey, d, accountInfoMap)),
       };
     } catch (e) {
       this._processError(e, 'getCep18TransferDeploys');
@@ -289,18 +271,13 @@ export class DeploysRepository implements IDeploysRepository {
 
       await this._accountInfoRepository.getAccountInfoFromTransactionsFeed(feedItems, network);
 
+      const accountInfoMap = this._accountInfoRepository.getAccountsInfoMapCache(network);
+
       return {
         itemCount: resp.item_count,
         pageCount: resp.page_count,
         pages: resp.pages,
-        data: feedItems.map(d =>
-          processDeploy(
-            activePublicKey,
-            network,
-            this._accountInfoRepository.accountsInfoMapCache,
-            d,
-          ),
-        ),
+        data: feedItems.map(d => processDeploy(activePublicKey, network, accountInfoMap, d)),
       };
     } catch (e) {
       this._processError(e, 'getTransactionsFeed');
