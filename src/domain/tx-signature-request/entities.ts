@@ -134,6 +134,11 @@ export interface ITxSignatureRequestNFTAction
   readonly ownerKey: Maybe<string>;
   readonly ownerKeyType: Maybe<AccountKeyType>;
   readonly ownerAccountInfo: Maybe<IAccountInfo>;
+  /**
+   * True when the entry point takes a token but the transaction has no single valid token argument
+   * for the contract's standard; `nftTokenIds` is then empty and `amountOfNFTs` null.
+   */
+  readonly isTokenUnknown: boolean;
   /** Arguments the card does not show elsewhere, keyed by argument name. */
   readonly args: Record<string, ITxSignatureRequestArg>;
 }

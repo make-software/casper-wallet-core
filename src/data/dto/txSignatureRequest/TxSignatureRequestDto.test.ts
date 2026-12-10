@@ -163,6 +163,9 @@ describe('TxSignatureRequestDto — action mapping per fixture', () => {
       expect(isTxSignatureRequestNftAction(dto.action)).toBe(true);
       if (isTxSignatureRequestNftAction(dto.action)) {
         expect(dto.action.entryPoint).toBe('burn');
+        expect(dto.action.nftTokenIds).toEqual(['101']);
+        expect(dto.action.amountOfNFTs).toBe(1);
+        expect(dto.action.isTokenUnknown).toBe(false);
       }
     });
 
