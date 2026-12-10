@@ -253,7 +253,10 @@ export interface ITxSignatureRequestWasmProxyAction extends ITxSignatureRequestA
   readonly iconUrl: Maybe<string>;
   /** Arguments the proxy passes to `entryPoint`, decoded from the session's `args` bytes. */
   readonly args: Record<string, ITxSignatureRequestArg>;
-  /** Signed session arguments the proxy does not consume and does not pass to the target. */
+  /**
+   * Signed session arguments other than the proxy's own (`package_hash`, `contract_package_hash`,
+   * `entry_point`, `args`, `attached_value`). They are not passed to `entryPoint`.
+   */
   readonly proxyArgs: Record<string, ITxSignatureRequestArg>;
   /** CSPR the proxy attaches to the call, in motes; null when the session has no `attached_value`. */
   readonly attachedValue: Maybe<string>;

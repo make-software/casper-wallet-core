@@ -230,13 +230,13 @@ describe('getWasmProxyContractPackageHash', () => {
     expect(hashOf({ contract_package_hash: bytes(P), package_hash: bytes(P) })).toBe(P);
   });
 
-  it('treats a case or prefix difference as equal', () => {
-    expect(
-      hashOf({
-        contract_package_hash: bytes(P),
-        package_hash: CLValue.newCLString(`hash-${P.toUpperCase()}`),
-      }),
-    ).toBe(P);
+  it.each([
+    ['an upper-case hash- string', () => CLValue.newCLString(`hash-${P.toUpperCase()}`)],
+    ['a 0x string', () => CLValue.newCLString(`0x${P}`)],
+    ['a contract-package- string', () => CLValue.newCLString(`contract-package-${P}`)],
+    ['a package key', () => CLValue.newCLKey(Key.newKey(`package-${P}`))],
+  ])('treats %s of the same hash as equal', (_, packageHash) => {
+    expect(hashOf({ contract_package_hash: bytes(P), package_hash: packageHash() })).toBe(P);
   });
 
   it('returns null when both are present and differ', () => {

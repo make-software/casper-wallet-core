@@ -12,8 +12,8 @@ the new fields below. An app that bumps core without rendering `proxyArgs` and
 
 ### Added
 
-- `ITxSignatureRequestWasmProxyAction` gains `proxyArgs` (signed session arguments the proxy
-  neither consumes nor passes on) and `attachedValue`, `attachedValueDecimal`,
+- `ITxSignatureRequestWasmProxyAction` gains `proxyArgs` (signed session arguments other than
+  the proxy's own; not passed to the target entry point) and `attachedValue`, `attachedValueDecimal`,
   `formattedAttachedValue`, `attachedValueFiat` (CSPR the proxy attaches; null when absent).
 
 ### Changed
@@ -23,8 +23,8 @@ the new fields below. An app that bumps core without rendering `proxyArgs` and
 - A session is a proxy call only when the API's answer names the session's module hash. Any
   other answer, an empty one, or an error shows the request as plain WASM.
 - A proxy session whose `package_hash` and `contract_package_hash` differ, whose embedded
-  arguments do not re-serialise to their exact bytes, whose `args` is not a byte list, or whose
-  `attached_value` is not U512 is shown as plain WASM.
+  arguments do not re-serialise to their exact bytes or carry a URef at any depth, whose `args`
+  is not a byte list, or whose `attached_value` is not U512 is shown as plain WASM.
 
 ## [Unreleased] — NFT approval card: parties and token per standard
 

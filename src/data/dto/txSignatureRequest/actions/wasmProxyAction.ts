@@ -37,6 +37,41 @@ function decodeEmbeddedArgs(value: CLValue): Maybe<Args> {
   }
 }
 
+function holdsPurseReference(value: CLValue): boolean {
+  switch (value.type.getTypeID()) {
+    case TypeID.URef:
+      return true;
+    case TypeID.Key:
+      return Boolean(value.key?.uRef);
+    case TypeID.Option:
+      return value.option?.inner ? holdsPurseReference(value.option.inner) : false;
+    case TypeID.Result:
+      return value.result ? holdsPurseReference(value.result.inner) : false;
+    case TypeID.List:
+      return value.list?.elements.some(holdsPurseReference) ?? false;
+    case TypeID.Map:
+      return (
+        value.map
+          ?.getData()
+          .some(entry => holdsPurseReference(entry.inner1) || holdsPurseReference(entry.inner2)) ??
+        false
+      );
+    case TypeID.Tuple1:
+      return value.tuple1 ? holdsPurseReference(value.tuple1.value()) : false;
+    case TypeID.Tuple2:
+      return value.tuple2?.value().some(holdsPurseReference) ?? false;
+    case TypeID.Tuple3:
+      return value.tuple3?.value().some(holdsPurseReference) ?? false;
+    default:
+      return false;
+  }
+}
+
+/**
+ * The proxy approval card, or null when the session must be shown as plain WASM: no target
+ * package or entry point, a package-hash clash, a non-U512 `attached_value`, embedded args that
+ * do not re-serialise to their exact bytes, or an embedded arg carrying a URef at any depth.
+ */
 export function getTxSignatureRequestWasmProxyAction(
   tx: Transaction,
   csprFiatRate: string,
@@ -71,7 +106,7 @@ export function getTxSignatureRequestWasmProxyAction(
   if (args) {
     embeddedArgs = decodeEmbeddedArgs(args);
 
-    if (!embeddedArgs) {
+    if (!embeddedArgs || [...embeddedArgs.args.values()].some(holdsPurseReference)) {
       return null;
     }
   }

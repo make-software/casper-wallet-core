@@ -3,6 +3,7 @@ import {
   CLTypeString,
   CLTypeUInt64,
   CLTypeUInt8,
+  CLTypeUref,
   CLValue,
   Conversions,
   Key,
@@ -10,6 +11,7 @@ import {
   PrivateKey,
   SessionBuilder,
   Transaction,
+  URef,
 } from 'casper-js-sdk';
 import { getTxSignatureRequestWasmProxyAction } from './wasmProxyAction';
 
@@ -59,6 +61,13 @@ describe('getTxSignatureRequestWasmProxyAction — arg groups and attached value
 
     expect(action?.args.recipient.value).toBe(B);
     expect(action?.proxyArgs.recipient.value).toBe(A);
+  });
+
+  it('keeps an outer arg with no embedded counterpart out of the target args', () => {
+    const action = run(proxyArgs({ owner: accountKey(A) }));
+
+    expect(Object.keys(action!.args)).toEqual(['amount']);
+    expect(action!.proxyArgs.owner.value).toBe(A);
   });
 
   it('lists no proxy plumbing in proxyArgs', () => {
@@ -126,12 +135,23 @@ const MAP_KEY_COLLISION =
   '110a05';
 
 describe('getTxSignatureRequestWasmProxyAction — embedded args', () => {
-  it('accepts a well-formed map argument', () => {
+  const stringMap = () => {
     const map = CLValue.newCLMap(CLTypeString, CLTypeUInt64);
     map.map!.append(CLValue.newCLString('a'), CLValue.newCLUint64(1));
     map.map!.append(CLValue.newCLString('b'), CLValue.newCLUint64(2));
+    return map;
+  };
 
-    const action = run(proxyArgs({ args: embeddedArgs({ m: map }) }));
+  it.each([
+    ['a map', stringMap],
+    ['an empty option', () => CLValue.newCLOption(null, CLTypeString)],
+    ['a filled option', () => CLValue.newCLOption(CLValue.newCLString('s'))],
+    [
+      'a list',
+      () => CLValue.newCLList(CLTypeString, [CLValue.newCLString('a'), CLValue.newCLString('b')]),
+    ],
+  ])('accepts a well-formed SDK-written argument: %s', (_, value) => {
+    const action = run(proxyArgs({ args: embeddedArgs({ m: value() }) }));
 
     expect(action?.type).toBe('WASM_PROXY');
     expect(action?.args.m).toBeDefined();
@@ -145,6 +165,34 @@ describe('getTxSignatureRequestWasmProxyAction — embedded args', () => {
     ['an empty list', ''],
   ])('is not a proxy action for %s', (_, hex) => {
     expect(run(proxyArgs({ args: embedded(hex) }))).toBeNull();
+  });
+
+  const PURSE = `uref-${'aa'.repeat(32)}-007`;
+  const purse = () => CLValue.newCLUref(URef.fromString(PURSE));
+  const purseMapKey = () => {
+    const map = CLValue.newCLMap(CLTypeUref, CLTypeUInt64);
+    map.map!.append(purse(), CLValue.newCLUint64(1));
+    return map;
+  };
+  const purseMapValue = () => {
+    const map = CLValue.newCLMap(CLTypeString, CLTypeUref);
+    map.map!.append(CLValue.newCLString('a'), purse());
+    return map;
+  };
+
+  it.each([
+    ['a URef', purse],
+    ['a URef key', () => CLValue.newCLKey(Key.newKey(PURSE))],
+    ['a URef in an option', () => CLValue.newCLOption(purse())],
+    ['a URef in a list', () => CLValue.newCLList(CLTypeUref, [purse()])],
+    ['a URef as a map key', purseMapKey],
+    ['a URef as a map value', purseMapValue],
+    ['a URef in a tuple', () => CLValue.newCLTuple2(CLValue.newCLString('a'), purse())],
+    ['a URef in a result', () => CLValue.newCLResult(CLTypeUref, CLTypeString, purse(), true)],
+  ])('is not a proxy action when an embedded arg carries %s', (_, value) => {
+    const args = embeddedArgs({ cargo_purse: value() });
+
+    expect(run(proxyArgs({ args, attached_value: CLValue.newCLUInt512('0') }))).toBeNull();
   });
 
   it('is not a proxy action when args is not a byte list', () => {
