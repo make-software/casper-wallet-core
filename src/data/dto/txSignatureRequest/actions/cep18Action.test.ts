@@ -157,3 +157,67 @@ describe('getTxSignatureRequestCep18Action — counterparty', () => {
     expect(action.ownerKeyType).toBe('accountHash');
   });
 });
+
+describe('getTxSignatureRequestCep18Action — decimals', () => {
+  const withPackage = (override: Partial<IContractPackage> | null) =>
+    getTxSignatureRequestCep18Action(
+      buildTx('transfer', { recipient: accountKey(A) }),
+      {},
+      override === null ? null : { ...contractPackage, ...override },
+    );
+
+  const expectRaw = (action: ReturnType<typeof withPackage>) => {
+    expect(action.decimals).toBe(0);
+    expect(action.decimalAmount).toBe('1000');
+    expect(action.formattedDecimalAmount).toBe('1,000');
+    expect(action.symbol).toBe('');
+    expect(action.amount).toBe('1000');
+  };
+
+  it('applies trusted decimals and symbol', () => {
+    const action = withPackage({});
+
+    expect(action.decimals).toBe(2);
+    expect(action.decimalAmount).toBe('10');
+    expect(action.symbol).toBe('MUSD');
+  });
+
+  it('applies decimals at the upper bound of 18', () => {
+    const action = withPackage({ decimals: 18 });
+
+    expect(action.decimals).toBe(18);
+    expect(action.symbol).toBe('MUSD');
+  });
+
+  it('applies zero decimals when flagged as known', () => {
+    const action = withPackage({ decimals: 0, hasDecimals: true });
+
+    expect(action.decimals).toBe(0);
+    expect(action.decimalAmount).toBe('1000');
+    expect(action.symbol).toBe('MUSD');
+  });
+
+  it('shows the raw amount without a symbol when decimals exceed 18', () => {
+    expectRaw(withPackage({ decimals: 19 }));
+  });
+
+  it('shows the raw amount without a symbol for huge decimals', () => {
+    expectRaw(withPackage({ decimals: 255 }));
+  });
+
+  it('shows the raw amount without a symbol for non-integer decimals', () => {
+    expectRaw(withPackage({ decimals: 2.5, hasDecimals: undefined }));
+  });
+
+  it('shows the raw amount without a symbol for negative decimals', () => {
+    expectRaw(withPackage({ decimals: -1, hasDecimals: undefined }));
+  });
+
+  it('shows the raw amount without a symbol when decimals are flagged unknown', () => {
+    expectRaw(withPackage({ decimals: 0, hasDecimals: false }));
+  });
+
+  it('shows the raw amount without a symbol when there is no contract package', () => {
+    expectRaw(withPackage(null));
+  });
+});

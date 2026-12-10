@@ -6,14 +6,22 @@ import { getAccountKeyDataFromCLValue, getContractInfo } from '../common';
 import { getAccountInfoFromMap } from '../../common';
 import { getTxSignatureRequestArgs } from './argumentsParser';
 
+/** Highest contract-package `decimals` applied to the displayed amount; anything else shows the raw amount. */
+export const MAX_CEP18_DECIMALS = 18;
+
 export function getTxSignatureRequestCep18Action(
   tx: Transaction,
   accountInfoMap: Record<string, IAccountInfo> = {},
   contractPackage: Maybe<IContractPackage>,
 ): ITxSignatureRequestCep18Action {
-  const hasUnknownDecimals = contractPackage?.hasDecimals === false;
-  const decimals = contractPackage?.decimals ?? 18;
-  const symbol = hasUnknownDecimals ? '' : (contractPackage?.symbol ?? '');
+  const rawDecimals = contractPackage?.decimals;
+  const hasTrustedDecimals =
+    contractPackage?.hasDecimals !== false &&
+    Number.isInteger(rawDecimals) &&
+    (rawDecimals as number) >= 0 &&
+    (rawDecimals as number) <= MAX_CEP18_DECIMALS;
+  const decimals = hasTrustedDecimals ? (rawDecimals as number) : 0;
+  const symbol = hasTrustedDecimals ? (contractPackage?.symbol ?? '') : '';
 
   const amount = tx.args.getByName('amount')?.toString() ?? '0';
 
