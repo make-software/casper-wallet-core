@@ -11,6 +11,16 @@ import {
 import type { IApiNft, ImageProxyUrlProps, NFtMetadataEntry } from '../repositories';
 import { Maybe } from '../../typings';
 
+/** Longest NFT metadata value kept whole; a longer one is cut to this length plus '…' and is never a preview URL. */
+export const NFT_METADATA_VALUE_MAX_LENGTH = 10_000;
+
+const capMetadataValue = ([key, value]: NFtMetadataEntry): NFtMetadataEntry => [
+  key,
+  value.length > NFT_METADATA_VALUE_MAX_LENGTH
+    ? value.slice(0, NFT_METADATA_VALUE_MAX_LENGTH) + '…'
+    : value,
+];
+
 export class NftDto implements INft {
   constructor(apiNft?: Partial<IApiNft>) {
     this.id = apiNft?.contract_package_hash
@@ -29,7 +39,7 @@ export class NftDto implements INft {
     );
     this.timestamp = apiNft?.timestamp ?? '';
     const metadataEntries = getNftTokenMetadataWithLinks(apiNft);
-    this.metadata = Object.fromEntries(metadataEntries);
+    this.metadata = Object.fromEntries(metadataEntries.map(capMetadataValue));
     this.previewUrl = getPreviewUrl(metadataEntries);
     this.proxyPreviewUrl = getImageProxyUrl(this.previewUrl);
   }
@@ -101,15 +111,24 @@ export const getNftTokenMetadataWithLinks = (nftToken?: Maybe<Partial<IApiNft>>)
     .filter(getNonObjectsEntryValue);
 };
 
-export const findMediaPreview = ([key, value]: NFtMetadataEntry): boolean => {
-  const hasImageExtension = new RegExp(/\w+\.(jpg|jpeg|png|svg|gif)/, 'gi').test(value);
-  const knownImageKey = new RegExp(
-    'pictureIpfs|image|imageUrl|image_url|asset|ipfs_url|token_uri',
-    'gi',
-  ).test(key);
+const KNOWN_IMAGE_KEY = /pictureIpfs|image|imageUrl|image_url|asset|ipfs_url|token_uri/i;
+const IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'svg', 'gif'];
 
-  return hasImageExtension || knownImageKey;
+const hasImageExtension = (value: string): boolean => {
+  let pathname: string;
+  try {
+    pathname = new URL(value, 'https://placeholder.invalid/').pathname;
+  } catch {
+    return false;
+  }
+  const name = pathname.slice(pathname.lastIndexOf('/') + 1);
+  const dot = name.lastIndexOf('.');
+  return dot > 0 && IMAGE_EXTENSIONS.includes(name.slice(dot + 1).toLowerCase());
 };
+
+export const findMediaPreview = ([key, value]: NFtMetadataEntry): boolean =>
+  value.length <= NFT_METADATA_VALUE_MAX_LENGTH &&
+  (KNOWN_IMAGE_KEY.test(key) || hasImageExtension(value));
 
 export const getImageProxyUrl = (
   url?: Maybe<string>,

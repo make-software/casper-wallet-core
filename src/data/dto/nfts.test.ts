@@ -5,11 +5,41 @@ import {
   getNftTokenMetadataWithLinks,
   getNonObjectsEntryValue,
   mapNftStandard,
+  NFT_METADATA_VALUE_MAX_LENGTH,
   NFTTokenStandards,
   NftDto,
   stringifyEntryValue,
 } from './nfts';
 import { makeApiNft } from '../../__test-utils__';
+
+describe('NftDto metadata cap', () => {
+  it('cuts a value over the cap and appends an ellipsis', () => {
+    const dto = new NftDto(makeApiNft({ offchain_metadata: { description: 'a'.repeat(10_001) } }));
+
+    expect(dto.metadata.description).toBe('a'.repeat(10_000) + '…');
+  });
+
+  it('keeps a value of exactly the cap length', () => {
+    const description = 'a'.repeat(10_000);
+    const dto = new NftDto(makeApiNft({ offchain_metadata: { description } }));
+
+    expect(dto.metadata.description).toBe(description);
+  });
+
+  it('keeps the preview url from the default fixture', () => {
+    expect(new NftDto(makeApiNft()).previewUrl).toBe('https://example.com/nft.png');
+  });
+
+  it('builds an NftDto with a 100,000-character metadata value in under 50 ms', () => {
+    const apiNft = makeApiNft({ offchain_metadata: { description: 'a'.repeat(100_000) } });
+
+    const start = performance.now();
+    new NftDto(apiNft);
+    const elapsed = performance.now() - start;
+
+    expect(elapsed).toBeLessThan(50);
+  });
+});
 
 describe('NftDto', () => {
   it('builds a DTO with id, tokenIdType, standard, metadata', () => {
@@ -114,6 +144,25 @@ describe('findMediaPreview', () => {
 
   it('returns false for unrelated entries', () => {
     expect(findMediaPreview(['description', 'a cool nft'])).toBe(false);
+  });
+
+  it.each([
+    ['https://x.com/a/b.PNG?w=1', true],
+    ['https://x.com/a.png.html', false],
+    ['https://x.com/?file=a.png', false],
+    ['https://x.com/.png', false],
+    ['http://[::1', false],
+  ])('classifies the value of an unknown key: %s -> %s', (value, expected) => {
+    expect(findMediaPreview(['link', value])).toBe(expected);
+  });
+
+  it('rejects a value over the cap even under a known key', () => {
+    expect(
+      findMediaPreview([
+        'image',
+        'https://x.com/' + 'a'.repeat(NFT_METADATA_VALUE_MAX_LENGTH) + '.png',
+      ]),
+    ).toBe(false);
   });
 });
 
