@@ -5,6 +5,8 @@ import { ContractPackageRepository } from '../contractPackage';
 import { createMockHttpProvider } from '../../../__test-utils__';
 import * as fs from 'fs';
 import * as path from 'path';
+import { blake2b } from '@noble/hashes/blake2';
+import { Conversions, Transaction } from 'casper-js-sdk';
 import {
   CasperWalletApiByEnvUrl,
   CasperWalletApiByNetworkUrl,
@@ -20,6 +22,19 @@ const NATIVE_TRANSFER_TX = JSON.parse(
     path.resolve(__dirname, '../../../__fixtures__/transactions/cspr-native-transfer.json'),
     'utf8',
   ),
+);
+
+const WASM_PROXY_TX = JSON.parse(
+  fs.readFileSync(
+    path.resolve(__dirname, '../../../__fixtures__/transactions/wasm-proxy.json'),
+    'utf8',
+  ),
+);
+
+const WASM_PROXY_SIGNING_KEY = '01b516ab20756667b085b50da25c657f040216b5a8a3e9f78fc9536de2a2c33183';
+
+const H = Conversions.encodeBase16(
+  blake2b(Transaction.fromJSON(WASM_PROXY_TX).target.session!.moduleBytes, { dkLen: 32 }),
 );
 
 describe('TxSignatureRequestRepository', () => {
@@ -102,5 +117,57 @@ describe('TxSignatureRequestRepository', () => {
 
   it('returns a known error type', () => {
     expect(new InvalidTransactionJsonError('test')).toBeInstanceOf(Error);
+  });
+  describe('WASM proxy recognition', () => {
+    const prepare = async (proxy: () => Promise<unknown>) => {
+      const { repo, http } = buildRepo();
+      http.get.mockImplementation(({ url }: { url: string }) =>
+        url.includes('/odra-wasm-proxies/') ? proxy() : Promise.resolve(undefined),
+      );
+      jest.spyOn(global, 'fetch').mockRejectedValue(new Error('offline'));
+
+      const request = await repo.prepareSignatureRequest({
+        transactionJson: WASM_PROXY_TX,
+        signingPublicKeyHex: WASM_PROXY_SIGNING_KEY,
+      });
+
+      const packageRequests = http.get.mock.calls.filter(([p]: [{ url: string }]) =>
+        p.url.includes('/contract-packages/'),
+      );
+
+      return { type: request.action.type, packageRequests };
+    };
+
+    it('is a proxy when the body names the requested hash', async () => {
+      const body = { data: { blake2b_hash: H, git_commit: 'c', version: '1' } };
+      expect((await prepare(() => Promise.resolve(body))).type).toBe('WASM_PROXY');
+    });
+
+    it('is a proxy when the body hash differs only in case and 0x', async () => {
+      const body = {
+        data: { blake2b_hash: `0x${H.toUpperCase()}`, git_commit: 'c', version: '1' },
+      };
+      expect((await prepare(() => Promise.resolve(body))).type).toBe('WASM_PROXY');
+    });
+
+    it('is plain WASM and fetches no package when the body names another hash', async () => {
+      const body = { data: { blake2b_hash: 'ff'.repeat(32), git_commit: 'c', version: '1' } };
+      const result = await prepare(() => Promise.resolve(body));
+
+      expect(result.type).toBe('WASM');
+      expect(result.packageRequests).toHaveLength(0);
+    });
+
+    it('is plain WASM on an empty response', async () => {
+      expect((await prepare(() => Promise.resolve(undefined))).type).toBe('WASM');
+    });
+
+    it('is plain WASM when the body has no hash', async () => {
+      expect((await prepare(() => Promise.resolve({ data: {} }))).type).toBe('WASM');
+    });
+
+    it('is plain WASM when the request fails', async () => {
+      expect((await prepare(() => Promise.reject(new Error('404')))).type).toBe('WASM');
+    });
   });
 });

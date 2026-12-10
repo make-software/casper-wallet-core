@@ -320,14 +320,16 @@ export class TxSignatureRequestRepository implements ITxSignatureRequestReposito
         blake2b(tx.target.session.moduleBytes, { dkLen: 32 }),
       );
 
-      await this._httpProvider.get<DataResponse<IOdraWasmProxyCloud>>({
+      const resp = await this._httpProvider.get<DataResponse<IOdraWasmProxyCloud>>({
         url: `${this._casperWalletApiByEnvUrl[env]}/odra-wasm-proxies/${blake2bHash}`,
         baseURL: '',
         errorType: 'checkWasmProxyRequest',
         ...(withProxyHeader ? { headers: CSPR_API_PROXY_HEADERS } : {}),
       });
 
-      return true;
+      const returnedHash = (resp?.data?.blake2b_hash ?? '').toLowerCase().replace(/^0x/, '');
+
+      return returnedHash === blake2bHash.toLowerCase();
     } catch {
       return false;
     }
