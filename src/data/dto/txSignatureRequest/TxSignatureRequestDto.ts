@@ -136,7 +136,9 @@ export function getTxSignatureRequestAction(
   isWasmProxyOnApi: boolean,
 ): ITxSignatureRequestActionUnion {
   const entryPointType: TransactionEntryPointEnum = tx.entryPoint.type;
-  const contractTypeId = contractPackage?.latestVersionContractTypeId;
+  const contractTypeId = callsLatestPackageVersion(tx)
+    ? contractPackage?.latestVersionContractTypeId
+    : null;
 
   switch (entryPointType) {
     case TransactionEntryPointEnum.Transfer:
@@ -210,6 +212,14 @@ export function getTxSignatureRequestAction(
     default:
       return getTxSignatureRequestUnknownContractAction(tx, accountInfoMap, contractPackage);
   }
+}
+
+function callsLatestPackageVersion(tx: Transaction): boolean {
+  const byPackageHash = tx.target.stored?.id?.byPackageHash;
+
+  return (
+    !!byPackageHash && byPackageHash.version == null && byPackageHash.protocolVersionMajor == null
+  );
 }
 
 function getTxMemo(tx: Transaction): Maybe<string> {
