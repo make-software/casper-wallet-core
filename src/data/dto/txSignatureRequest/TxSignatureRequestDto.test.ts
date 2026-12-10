@@ -24,6 +24,7 @@ import {
   TxSignatureRequestDto,
   type TxSignatureRequestDtoProps,
 } from './TxSignatureRequestDto';
+import { getCsprFiatAmount } from '../common';
 import {
   isTxSignatureRequestAssociatedKeysAction,
   isTxSignatureRequestAuctionAction,
@@ -265,6 +266,20 @@ describe('TxSignatureRequestDto — action mapping per fixture', () => {
     it('maps a wasm-proxy session tx → WASM_PROXY when isWasmProxyOnApi is true', () => {
       const dto = baseDto('wasm-proxy', { isWasmProxyOnApi: true });
       expect(isTxSignatureRequestWasmProxyAction(dto.action)).toBe(true);
+    });
+
+    it('shows the fixture proxy target args, outer args and attached CSPR separately', () => {
+      const dto = baseDto('wasm-proxy', { isWasmProxyOnApi: true });
+
+      expect(isTxSignatureRequestWasmProxyAction(dto.action)).toBe(true);
+      if (isTxSignatureRequestWasmProxyAction(dto.action)) {
+        expect(Object.keys(dto.action.args)).toEqual(['amount']);
+        expect(Object.keys(dto.action.proxyArgs)).toEqual(['amount']);
+        expect(dto.action.attachedValue).toBe('1000000000');
+        expect(dto.action.attachedValueDecimal).toBe('1');
+        expect(dto.action.formattedAttachedValue).toBe('1');
+        expect(dto.action.attachedValueFiat).toBe(getCsprFiatAmount('1000000000', '0.05'));
+      }
     });
 
     it('falls back to WASM when isWasmProxyOnApi is false even for proxy-shaped args', () => {

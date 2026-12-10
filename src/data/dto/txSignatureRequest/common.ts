@@ -201,7 +201,10 @@ export const getAccountHashesFromTxSignatureRequest = (
   }
 
   if (isTxSignatureRequestWasmProxyAction(signatureRequest.action)) {
-    const accountsData = findAccountLinksOnArgs(signatureRequest.action.args);
+    const accountsData = [
+      ...findAccountLinksOnArgs(signatureRequest.action.args),
+      ...findAccountLinksOnArgs(signatureRequest.action.proxyArgs),
+    ];
     hashes.push(...accountsData.map(data => getHashByType(data.accountKey, data.keyType)));
   }
 

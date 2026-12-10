@@ -149,6 +149,21 @@ describe('getAccountHashesFromTxSignatureRequest', () => {
     // Should include the deep accountLink converted to hash
     expect(hashes.length).toBeGreaterThan(0);
   });
+
+  it('includes account links listed in the proxyArgs of a WASM_PROXY action', () => {
+    const ownerHash = 'dd'.repeat(32);
+    const hashes = getAccountHashesFromTxSignatureRequest(
+      baseRequest({
+        action: {
+          type: 'WASM_PROXY',
+          args: {},
+          proxyArgs: { owner: { type: 'accountLink', value: ownerHash } },
+        } as never,
+      }),
+    );
+
+    expect(hashes).toContain(getHashByType(ownerHash, 'accountHash'));
+  });
 });
 
 describe('getContractInfo', () => {
