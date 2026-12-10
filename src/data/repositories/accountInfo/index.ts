@@ -25,6 +25,8 @@ import { ICloudTransactionFeedItem } from '../deploys';
 
 export * from './types';
 
+type AccountInfoCacheKey = `${CasperNetwork}:${string}`;
+
 export class AccountInfoRepository implements IAccountInfoRepository {
   constructor(
     private _httpProvider: IHttpDataProvider,
@@ -32,7 +34,7 @@ export class AccountInfoRepository implements IAccountInfoRepository {
     private _log?: ILogger,
   ) {}
 
-  private _accountsInfoMapCache = new LRUCache<string, IAccountInfo>({
+  private _accountsInfoMapCache = new LRUCache<AccountInfoCacheKey, IAccountInfo>({
     max: 1000,
     ttl: 1000 * 60 * 10,
   });
@@ -42,22 +44,30 @@ export class AccountInfoRepository implements IAccountInfoRepository {
     return Object.fromEntries(
       [...this._accountsInfoMapCache.entries()]
         .reverse()
-        .map(([key, info]) => [key.slice(key.indexOf(':') + 1), info]),
+        .map(([key, info]) => [this._parseCacheKey(key).accountHash, info]),
     );
   }
 
   getAccountsInfoMapCache(network: CasperNetwork): Record<string, IAccountInfo> {
-    const prefix = `${network}:`;
-
     return Object.fromEntries(
       [...this._accountsInfoMapCache.entries()]
-        .filter(([key]) => key.startsWith(prefix))
-        .map(([key, info]) => [key.slice(prefix.length), info]),
+        .map(([key, info]) => ({ ...this._parseCacheKey(key), info }))
+        .filter(entry => entry.network === network)
+        .map(({ accountHash, info }) => [accountHash, info]),
     );
   }
 
-  private _cacheKey(network: CasperNetwork, accountHash: string) {
+  private _cacheKey(network: CasperNetwork, accountHash: string): AccountInfoCacheKey {
     return `${network}:${accountHash}`;
+  }
+
+  private _parseCacheKey(key: AccountInfoCacheKey) {
+    const separator = key.indexOf(':');
+
+    return {
+      network: key.slice(0, separator) as CasperNetwork,
+      accountHash: key.slice(separator + 1),
+    };
   }
 
   async getAccountsInfo({
