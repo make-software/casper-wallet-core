@@ -130,6 +130,12 @@ export interface ITxSignatureRequestNFTAction
   readonly contractHash: Maybe<string>;
   readonly contractLink: Maybe<string>;
   readonly collectionName: Maybe<string>;
+  /** Token owner the contract moves the token from, as the transaction carries it; otherwise null. */
+  readonly ownerKey: Maybe<string>;
+  readonly ownerKeyType: Maybe<AccountKeyType>;
+  readonly ownerAccountInfo: Maybe<IAccountInfo>;
+  /** Arguments the card does not show elsewhere, keyed by argument name. */
+  readonly args: Record<string, ITxSignatureRequestArg>;
 }
 
 export interface ITxSignatureRequestCasperMarketAction

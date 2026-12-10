@@ -14,15 +14,47 @@ import {
   getNftTokenIdsFromArguments,
   getNftTokensQuantity,
 } from '../common';
+import { getTxSignatureRequestArgs } from './argumentsParser';
+
+/** Argument names holding each party of an NFT entry point; null when the entry point has none. */
+export const NFT_PARTY_ARGS: Record<
+  NftStandard,
+  Record<string, { recipient: Maybe<string>; owner: Maybe<string> }>
+> = {
+  CEP47: {
+    transfer: { recipient: 'recipient', owner: null },
+    transfer_from: { recipient: 'recipient', owner: 'sender' },
+    approve: { recipient: 'spender', owner: null },
+    mint: { recipient: 'recipient', owner: null },
+    burn: { recipient: 'owner', owner: 'owner' },
+    update_token_meta: { recipient: null, owner: null },
+  },
+  CEP78: {
+    transfer: { recipient: 'target_key', owner: 'source_key' },
+    approve: { recipient: 'spender', owner: null },
+    set_approval_for_all: { recipient: 'operator', owner: null },
+    mint: { recipient: 'token_owner', owner: null },
+    burn: { recipient: null, owner: null },
+    update_token_meta: { recipient: null, owner: null },
+  },
+  CEP95: {
+    transfer_from: { recipient: 'to', owner: 'from' },
+    safe_transfer_from: { recipient: 'to', owner: 'from' },
+    approve: { recipient: 'spender', owner: null },
+    set_approval_for_all: { recipient: 'operator', owner: null },
+  },
+};
 
 export function getTxSignatureRequestNFTAction(
   tx: Transaction,
   accountInfoMap: Record<string, IAccountInfo> = {},
   contractPackage: Maybe<IContractPackage>,
   collectionContractPackage: Maybe<IContractPackage>,
-  _standard: NftStandard,
+  standard: NftStandard,
 ): ITxSignatureRequestNFTAction {
-  const { recipientKey, recipientKeyType } = getNftRecipientKeys(tx);
+  const { recipient, owner, consumed } = getNftParties(tx, standard);
+  const recipientKey = recipient?.accountKey ?? '';
+  const recipientKeyType = recipient?.keyType ?? 'accountHash';
   const recipientAccountInfo = getAccountInfoFromMap(
     accountInfoMap,
     recipientKey,
@@ -45,34 +77,37 @@ export function getTxSignatureRequestNFTAction(
     recipientKeyType: recipientAccountInfo?.publicKey ? 'publicKey' : recipientKeyType,
     collectionHash,
     collectionName: collectionContractPackage?.name ?? null,
+    ownerKey: owner?.accountKey ?? null,
+    ownerKeyType: owner?.keyType ?? null,
+    ownerAccountInfo: owner
+      ? getAccountInfoFromMap(accountInfoMap, owner.accountKey, owner.keyType)
+      : null,
+    args: Object.fromEntries(
+      Object.entries(getTxSignatureRequestArgs(tx.args, accountInfoMap, tx.chainName)).filter(
+        ([name]) => !consumed.has(name),
+      ),
+    ),
     ...getContractInfo(tx, contractPackage),
   };
 }
 
-function getNftRecipientKeys(
-  tx: Transaction,
-): Pick<ITxSignatureRequestNFTAction, 'recipientKey' | 'recipientKeyType'> {
-  const tokenOwner = getAccountKeyDataFromCLValue(tx.args.getByName('token_owner'));
-  const owner = getAccountKeyDataFromCLValue(tx.args.getByName('owner'));
-  const sourceKey = getAccountKeyDataFromCLValue(tx.args.getByName('source_key'));
-  const targetKey = getAccountKeyDataFromCLValue(tx.args.getByName('target_key'));
-  const recipient = getAccountKeyDataFromCLValue(tx.args.getByName('recipient'));
-  const accountSpender = getAccountKeyDataFromCLValue(tx.args.getByName('spender'));
-  const contractSpender = getAccountKeyDataFromCLValue(tx.args.getByName('spender'));
-  const operator = getAccountKeyDataFromCLValue(tx.args.getByName('operator'));
+function getNftParties(tx: Transaction, standard: NftStandard) {
+  const entryPoint = (tx.entryPoint.customEntryPoint ?? '').toLowerCase();
+  const partyArgs = NFT_PARTY_ARGS[standard][entryPoint] ?? { recipient: null, owner: null };
+  const read = (name: Maybe<string>) =>
+    name ? getAccountKeyDataFromCLValue(tx.args.getByName(name)) : null;
 
-  const hashInfo =
-    recipient ??
-    tokenOwner ??
-    accountSpender ??
-    owner ??
-    targetKey ??
-    sourceKey ??
-    contractSpender ??
-    operator;
+  const recipient = read(partyArgs.recipient);
+  const owner = read(partyArgs.owner);
+  const consumed = new Set<string>();
 
-  return {
-    recipientKey: hashInfo?.accountKey ?? '',
-    recipientKeyType: hashInfo?.keyType ?? 'accountHash',
-  };
+  if (recipient && partyArgs.recipient) {
+    consumed.add(partyArgs.recipient);
+  }
+
+  if (owner && partyArgs.owner) {
+    consumed.add(partyArgs.owner);
+  }
+
+  return { recipient, owner, consumed };
 }

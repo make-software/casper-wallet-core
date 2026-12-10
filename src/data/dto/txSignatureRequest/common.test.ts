@@ -88,6 +88,32 @@ describe('getAccountHashesFromTxSignatureRequest', () => {
     expect(hashes).toContain(getHashByType(spenderHash, 'accountHash'));
   });
 
+  it('includes recipient, owner and account links of an NFT action', () => {
+    const recipient = 'aa'.repeat(32);
+    const owner = 'bb'.repeat(32);
+    const linked = 'cc'.repeat(32);
+    const hashes = getAccountHashesFromTxSignatureRequest(
+      baseRequest({
+        action: {
+          type: 'NFT',
+          recipientKey: recipient,
+          recipientKeyType: 'accountHash',
+          ownerKey: owner,
+          ownerKeyType: 'accountHash',
+          args: { operator: { type: 'accountLink', value: linked } },
+        } as never,
+      }),
+    );
+
+    expect(hashes).toEqual(
+      expect.arrayContaining([
+        getHashByType(recipient, 'accountHash'),
+        getHashByType(owner, 'accountHash'),
+        getHashByType(linked, 'accountHash'),
+      ]),
+    );
+  });
+
   it('includes validators for AUCTION action', () => {
     const hashes = getAccountHashesFromTxSignatureRequest(
       baseRequest({
