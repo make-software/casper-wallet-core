@@ -4,6 +4,28 @@ All notable changes to **CasperWalletCore** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] — WASM proxy approval card: attached value, separate arguments, strict recognition
+
+**Release with the app update.** A proxy call's outer arguments and attached CSPR exist only in
+the new fields below. An app that bumps core without rendering `proxyArgs` and
+`formattedAttachedValue` shows them nowhere.
+
+### Added
+
+- `ITxSignatureRequestWasmProxyAction` gains `proxyArgs` (signed session arguments the proxy
+  neither consumes nor passes on) and `attachedValue`, `attachedValueDecimal`,
+  `formattedAttachedValue`, `attachedValueFiat` (CSPR the proxy attaches; null when absent).
+
+### Changed
+
+- `args` on the proxy card holds only the arguments passed to the target entry point. Outer
+  arguments with the same name no longer appear in it.
+- A session is a proxy call only when the API's answer names the session's module hash. Any
+  other answer, an empty one, or an error shows the request as plain WASM.
+- A proxy session whose `package_hash` and `contract_package_hash` differ, whose embedded
+  arguments do not re-serialise to their exact bytes, whose `args` is not a byte list, or whose
+  `attached_value` is not U512 is shown as plain WASM.
+
 ## [Unreleased] — NFT approval card: parties and token per standard
 
 **Release with the app update.** CEP-95 calls now reach the NFT card, and that card's leftover
