@@ -135,8 +135,9 @@ export interface ITxSignatureRequestNFTAction
   readonly ownerKeyType: Maybe<AccountKeyType>;
   readonly ownerAccountInfo: Maybe<IAccountInfo>;
   /**
-   * True when the entry point takes a token but the transaction has no single valid token argument
-   * for the contract's standard; `nftTokenIds` is then empty and `amountOfNFTs` null.
+   * True when the entry point is not known for the contract's standard, or its token argument is
+   * missing, ambiguous or mistyped; `nftTokenIds` is then empty and `amountOfNFTs` null. A signing
+   * request with an unknown token is shown as an unknown contract call instead of an NFT action.
    */
   readonly isTokenUnknown: boolean;
   /** Arguments the card does not show elsewhere, keyed by argument name. */

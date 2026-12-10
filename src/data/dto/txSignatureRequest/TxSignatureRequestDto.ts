@@ -206,13 +206,17 @@ export function getTxSignatureRequestAction(
       } else if (
         isNftSignatureRequestAction(tx.entryPoint.customEntryPoint ?? '', contractTypeId)
       ) {
-        return getTxSignatureRequestNFTAction(
+        const nftAction = getTxSignatureRequestNFTAction(
           tx,
           accountInfoMap,
           contractPackage,
           collectionContractPackage,
           getNftStandard(contractTypeId) as NftStandard,
         );
+
+        if (!nftAction.isTokenUnknown) {
+          return nftAction;
+        }
       }
 
       return getTxSignatureRequestUnknownContractAction(tx, accountInfoMap, contractPackage);

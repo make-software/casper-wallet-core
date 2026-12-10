@@ -1,5 +1,7 @@
 import {
   Args,
+  CLTypeList,
+  CLTypeString,
   CLTypeUInt256,
   CLTypeUInt64,
   CLValue,
@@ -207,6 +209,9 @@ describe('getTxSignatureRequestNFTAction - parties', () => {
 
     expect(action.recipientKey).toBe(A);
     expect(action.ownerKey).toBe(B);
+    expect(action.nftTokenIds).toEqual(['7']);
+    expect(action.amountOfNFTs).toBe(1);
+    expect(action.isTokenUnknown).toBe(false);
   });
 
   it('shows no recipient when the party argument is not a Key', () => {
@@ -439,6 +444,115 @@ describe('getTxSignatureRequestNFTAction - token', () => {
     expect(action.isTokenUnknown).toBe(true);
   });
 
+  it('shows an unknown token when CEP-47 token_ids is not a List<U256>', () => {
+    const action = run('CEP47', 'transfer', { recipient: accountKey(A), token_ids: u64List(1) });
+
+    expect(action.isTokenUnknown).toBe(true);
+    expect(action.nftTokenIds).toEqual([]);
+    expect(Object.keys(action.args)).toContain('token_ids');
+  });
+
+  it.each<[NftStandard, string, Record<string, CLValue>, string[], number | null]>([
+    ['CEP95', 'safe_transfer_from', { token_id: CLValue.newCLUInt256('5') }, ['5'], 1],
+    ['CEP95', 'approve', { token_id: CLValue.newCLUInt256('5') }, ['5'], null],
+    ['CEP95', 'set_approval_for_all', {}, [], null],
+    ['CEP47', 'transfer_from', { token_ids: u256List('1', '2') }, ['1', '2'], 2],
+    ['CEP47', 'approve', { token_ids: u256List('1', '2') }, ['1', '2'], null],
+    ['CEP47', 'mint', { token_ids: u256List('1', '2') }, ['1', '2'], 2],
+  ])('reads the %s %s token', (standard, entryPoint, args, ids, count) => {
+    const action = run(standard, entryPoint, args);
+
+    expect(action.nftTokenIds).toEqual(ids);
+    expect(action.amountOfNFTs).toBe(count);
+    expect(action.isTokenUnknown).toBe(false);
+    expect(action.args).toEqual({});
+  });
+
+  it('reads CEP-47 mint token_ids wrapped in an Option', () => {
+    const action = run('CEP47', 'mint', {
+      recipient: accountKey(A),
+      token_ids: CLValue.newCLOption(u256List('3')),
+    });
+
+    expect(action.nftTokenIds).toEqual(['3']);
+    expect(action.amountOfNFTs).toBe(1);
+    expect(action.isTokenUnknown).toBe(false);
+  });
+
+  it.each([
+    ['without token_ids', {}],
+    [
+      'with token_ids None',
+      { token_ids: CLValue.newCLOption(null, new CLTypeList(CLTypeUInt256)) },
+    ],
+  ])('counts token_metas for a CEP-47 mint %s', (_, tokenIdsArg) => {
+    const action = run('CEP47', 'mint', {
+      recipient: accountKey(A),
+      ...tokenIdsArg,
+      token_metas: CLValue.newCLList(CLTypeString, [
+        CLValue.newCLString('{}'),
+        CLValue.newCLString('{}'),
+      ]),
+    });
+
+    expect(action.nftTokenIds).toEqual([]);
+    expect(action.amountOfNFTs).toBe(2);
+    expect(action.isTokenUnknown).toBe(false);
+    expect(Object.keys(action.args)).toContain('token_metas');
+  });
+
+  it('shows an unknown token for a CEP-47 mint with neither token_ids nor token_metas', () => {
+    const action = run('CEP47', 'mint', { recipient: accountKey(A) });
+
+    expect(action.isTokenUnknown).toBe(true);
+  });
+
+  it.each([
+    ['empty', ''],
+    ['blank', '   '],
+    ['over 256 characters', 'a'.repeat(257)],
+    ['a bidi control', 'ab‮cd'],
+    ['a line break', 'a\nb'],
+  ])('shows an unknown token for a CEP-78 token_hash that is %s', (_, value) => {
+    const action = run('CEP78', 'transfer', {
+      ...parties,
+      token_hash: CLValue.newCLString(value),
+    });
+
+    expect(action.isTokenUnknown).toBe(true);
+    expect(action.nftTokenIds).toEqual([]);
+    expect(Object.keys(action.args)).toContain('token_hash');
+  });
+
+  it('accepts a CEP-78 token_hash of 256 characters', () => {
+    const value = 'a'.repeat(256);
+    const action = run('CEP78', 'transfer', { ...parties, token_hash: CLValue.newCLString(value) });
+
+    expect(action.nftTokenIds).toEqual([value]);
+  });
+
+  it.each([
+    ['not a String', CLValue.newCLUint64(7)],
+    ['empty', CLValue.newCLString('')],
+  ])('shows an unknown token for a CEP-78 mint whose token_hash is %s', (_, tokenHash) => {
+    const action = run('CEP78', 'mint', {
+      token_owner: accountKey(A),
+      token_meta_data: CLValue.newCLString('{}'),
+      token_hash: tokenHash,
+    });
+
+    expect(action.isTokenUnknown).toBe(true);
+    expect(action.amountOfNFTs).toBeNull();
+    expect(Object.keys(action.args)).toContain('token_hash');
+  });
+
+  it('returns a fresh token id list for every unknown token', () => {
+    const missing = { ...parties };
+    run('CEP78', 'transfer', missing).nftTokenIds.push('leaked');
+
+    expect(run('CEP78', 'transfer', missing).nftTokenIds).toEqual([]);
+  });
+
   it('shows the token without a count for a CEP-47 update_token_meta', () => {
     const action = run('CEP47', 'update_token_meta', {
       token_id: CLValue.newCLUInt256('4'),
@@ -458,7 +572,7 @@ describe('getTxSignatureRequestNFTAction - token', () => {
     expect(action.isTokenUnknown).toBe(true);
   });
 
-  it('builds the token URL for a CEP-78 hash-mode token from the collection argument', () => {
+  it('takes the collection from the called package and ignores the collection argument', () => {
     const collectionHash = 'ee'.repeat(32);
     const action = run('CEP78', 'transfer', {
       ...parties,
@@ -466,6 +580,9 @@ describe('getTxSignatureRequestNFTAction - token', () => {
       collection: CLValue.newCLKey(Key.newKey(`hash-${collectionHash}`)),
     });
 
+    expect(action.collectionHash).toBe(PACKAGE_HASH);
     expect(Object.keys(action.nftTokenUrlsMap)).toEqual(['abc']);
+    expect(action.nftTokenUrlsMap.abc).toContain(`/contracts/${PACKAGE_HASH}/nfts/abc`);
+    expect(Object.keys(action.args)).toContain('collection');
   });
 });

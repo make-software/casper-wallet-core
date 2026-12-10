@@ -1,4 +1,4 @@
-import { Transaction, TypeID } from 'casper-js-sdk';
+import { CLValue, Transaction, TypeID } from 'casper-js-sdk';
 import {
   IAccountInfo,
   IContractPackage,
@@ -7,11 +7,7 @@ import {
 } from '../../../../domain';
 import { Maybe } from '../../../../typings';
 import { getAccountInfoFromMap, getNftTokenUrlsMap } from '../../common';
-import {
-  getAccountKeyDataFromCLValue,
-  getCollectionHashFormArgs,
-  getContractInfo,
-} from '../common';
+import { getAccountKeyDataFromCLValue, getContractInfo } from '../common';
 import { getTxSignatureRequestArgs } from './argumentsParser';
 
 /** Argument names holding each party of an NFT entry point; null when the entry point has none. */
@@ -43,9 +39,13 @@ export const NFT_PARTY_ARGS: Record<
   },
 };
 
-/** Where an NFT entry point carries its token: a List<U256>, one typed argument, CEP-78's id-or-hash, CEP-78 mint, or none. */
+/**
+ * Where an NFT entry point carries its token: a List<U256>, CEP-47 mint's optional List<U256> with a
+ * count from `countArg` when it is absent, one typed argument, CEP-78's id-or-hash, CEP-78 mint, or none.
+ */
 export type NftTokenSource =
   | { kind: 'list'; arg: string }
+  | { kind: 'mintList'; arg: string; countArg: string }
   | { kind: 'single'; arg: string; type: TypeID }
   | { kind: 'idOrHash' }
   | { kind: 'mint' }
@@ -57,7 +57,7 @@ export const NFT_TOKEN_ARGS: Record<NftStandard, Record<string, NftTokenSource>>
     transfer: { kind: 'list', arg: 'token_ids' },
     transfer_from: { kind: 'list', arg: 'token_ids' },
     approve: { kind: 'list', arg: 'token_ids' },
-    mint: { kind: 'list', arg: 'token_ids' },
+    mint: { kind: 'mintList', arg: 'token_ids', countArg: 'token_metas' },
     burn: { kind: 'list', arg: 'token_ids' },
     update_token_meta: { kind: 'single', arg: 'token_id', type: TypeID.U256 },
   },
@@ -98,7 +98,8 @@ export function getTxSignatureRequestNFTAction(
     recipientKeyType,
   );
 
-  const collectionHash = getCollectionHashFormArgs(tx);
+  const contractInfo = getContractInfo(tx, contractPackage);
+  const collectionHash = contractInfo.contractPackageHash ?? '';
   const nftTokenIds = tokens.ids;
   const nftTokenUrlsMap = getNftTokenUrlsMap(nftTokenIds, tx.chainName, collectionHash);
 
@@ -125,7 +126,7 @@ export function getTxSignatureRequestNFTAction(
         ([name]) => !consumed.has(name),
       ),
     ),
-    ...getContractInfo(tx, contractPackage),
+    ...contractInfo,
   };
 }
 
@@ -152,12 +153,32 @@ function getNftParties(tx: Transaction, standard: NftStandard) {
 
 type NftTokens = { ids: string[]; count: number | null; isUnknown: boolean; consumed: string[] };
 
-const UNKNOWN_TOKENS: NftTokens = { ids: [], count: null, isUnknown: true, consumed: [] };
+const TOKEN_ID_MAX_LENGTH = 256;
+const NON_PRINTING_CHARACTER = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+
+const unknownTokens = (): NftTokens => ({ ids: [], count: null, isUnknown: true, consumed: [] });
+
+function isDisplayableTokenId(id: string): boolean {
+  return id.trim() !== '' && id.length <= TOKEN_ID_MAX_LENGTH && !NON_PRINTING_CHARACTER.test(id);
+}
 
 function readSingleToken(tx: Transaction, arg: string, type: TypeID): string | null {
   const value = tx.args.getByName(arg);
 
-  return value?.type.getTypeID() === type ? value.toString() : null;
+  if (value?.type.getTypeID() !== type) {
+    return null;
+  }
+
+  const id = value.toString();
+
+  return isDisplayableTokenId(id) ? id : null;
+}
+
+function readU256List(value: CLValue): string[] | null {
+  const elements = value.type.getTypeID() === TypeID.List ? (value.list?.elements ?? []) : [];
+  const isValid = elements.length > 0 && elements.every(e => e.type.getTypeID() === TypeID.U256);
+
+  return isValid ? elements.map(e => e.toString()) : null;
 }
 
 function getNftTokens(tx: Transaction, standard: NftStandard): NftTokens {
@@ -165,7 +186,7 @@ function getNftTokens(tx: Transaction, standard: NftStandard): NftTokens {
   const source = NFT_TOKEN_ARGS[standard][entryPoint];
 
   if (!source) {
-    return UNKNOWN_TOKENS;
+    return unknownTokens();
   }
 
   switch (source.kind) {
@@ -175,41 +196,56 @@ function getNftTokens(tx: Transaction, standard: NftStandard): NftTokens {
       const id = readSingleToken(tx, source.arg, source.type);
 
       return id === null
-        ? UNKNOWN_TOKENS
+        ? unknownTokens()
         : { ids: [id], count: 1, isUnknown: false, consumed: [source.arg] };
     }
     case 'list': {
       const value = tx.args.getByName(source.arg);
-      const elements = value?.type.getTypeID() === TypeID.List ? (value.list?.elements ?? []) : [];
-      const isValid =
-        elements.length > 0 && elements.every(e => e.type.getTypeID() === TypeID.U256);
+      const ids = value ? readU256List(value) : null;
 
-      return isValid
-        ? {
-            ids: elements.map(e => e.toString()),
-            count: elements.length,
-            isUnknown: false,
-            consumed: [source.arg],
-          }
-        : UNKNOWN_TOKENS;
+      return ids
+        ? { ids, count: ids.length, isUnknown: false, consumed: [source.arg] }
+        : unknownTokens();
+    }
+    case 'mintList': {
+      const value = tx.args.getByName(source.arg);
+      const list = value?.type.getTypeID() === TypeID.Option ? value.option?.inner : value;
+
+      if (list) {
+        const ids = readU256List(list);
+
+        return ids
+          ? { ids, count: ids.length, isUnknown: false, consumed: [source.arg] }
+          : unknownTokens();
+      }
+
+      const counted = tx.args.getByName(source.countArg);
+      const count =
+        counted?.type.getTypeID() === TypeID.List ? (counted.list?.elements.length ?? 0) : 0;
+
+      return count > 0 ? { ids: [], count, isUnknown: false, consumed: [] } : unknownTokens();
     }
     case 'idOrHash': {
       const hasId = tx.args.getByName('token_id') !== undefined;
       const hasHash = tx.args.getByName('token_hash') !== undefined;
 
       if (hasId === hasHash) {
-        return UNKNOWN_TOKENS;
+        return unknownTokens();
       }
 
       const arg = hasId ? 'token_id' : 'token_hash';
       const id = readSingleToken(tx, arg, hasId ? TypeID.U64 : TypeID.String);
 
       return id === null
-        ? UNKNOWN_TOKENS
+        ? unknownTokens()
         : { ids: [id], count: 1, isUnknown: false, consumed: [arg] };
     }
     case 'mint': {
       const hash = readSingleToken(tx, 'token_hash', TypeID.String);
+
+      if (hash === null && tx.args.getByName('token_hash') !== undefined) {
+        return unknownTokens();
+      }
 
       return {
         ids: hash ? [hash] : [],
