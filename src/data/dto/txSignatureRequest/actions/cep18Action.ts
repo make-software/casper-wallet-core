@@ -12,9 +12,8 @@ export function getTxSignatureRequestCep18Action(
   contractPackage: Maybe<IContractPackage>,
 ): ITxSignatureRequestCep18Action {
   const trustedDecimals = getTrustedCep18Decimals(contractPackage);
-  const hasTrustedDecimals = trustedDecimals !== null;
   const decimals = trustedDecimals ?? 0;
-  const symbol = hasTrustedDecimals ? (contractPackage?.symbol ?? '') : '';
+  const symbol = trustedDecimals === null ? '' : (contractPackage?.symbol ?? '');
 
   const amount = tx.args.getByName('amount')?.toString() ?? '0';
 
@@ -37,7 +36,6 @@ export function getTxSignatureRequestCep18Action(
     recipientKey: recipientAccountInfo?.publicKey || recipientKey,
     recipientKeyType: recipientAccountInfo?.publicKey ? 'publicKey' : recipientKeyType,
     decimals,
-    hasTrustedDecimals,
     symbol,
     type: 'CEP18',
     entryPoint: tx.entryPoint.customEntryPoint ?? '',

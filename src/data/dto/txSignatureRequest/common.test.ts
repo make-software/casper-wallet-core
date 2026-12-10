@@ -1,10 +1,10 @@
-import { Args, ContractCallBuilder, KeyAlgorithm, PrivateKey } from 'casper-js-sdk';
+import { Args, CLValue, ContractCallBuilder, Key, KeyAlgorithm, PrivateKey } from 'casper-js-sdk';
 import { getAccountHashesFromTxSignatureRequest, getContractInfo } from './common';
+import { getTxSignatureRequestCep18Action } from './actions/cep18Action';
 import { getHashByType } from '../common';
 import type { ITxSignatureRequest } from '../../../domain';
 
 const PUBLIC_KEY = '0106956df3aba7115e28271d053205ec7f33cab259f8e2da2f38150f0ece65a2a8';
-const OWNER_KEY = PrivateKey.generate(KeyAlgorithm.ED25519).publicKey.toHex();
 
 const baseRequest = (overrides: Partial<ITxSignatureRequest> = {}): ITxSignatureRequest =>
   ({
@@ -46,21 +46,28 @@ describe('getAccountHashesFromTxSignatureRequest', () => {
     expect(hashes.length).toBeGreaterThanOrEqual(2);
   });
 
-  it('includes the owner of a CEP18 action', () => {
+  it('includes the owner of a transfer_from CEP18 action', () => {
+    const owner = 'bb'.repeat(32);
+    const tx = new ContractCallBuilder()
+      .byPackageHash('7f'.repeat(32))
+      .entryPoint('transfer_from')
+      .from(PrivateKey.generate(KeyAlgorithm.ED25519).publicKey)
+      .chainName('casper-test')
+      .payment(2_500_000_000)
+      .runtimeArgs(
+        Args.fromMap({
+          owner: CLValue.newCLKey(Key.newKey(`account-hash-${owner}`)),
+          recipient: CLValue.newCLKey(Key.newKey(`account-hash-${'aa'.repeat(32)}`)),
+          amount: CLValue.newCLUInt256('1000'),
+        }),
+      )
+      .build();
+
     const hashes = getAccountHashesFromTxSignatureRequest(
-      baseRequest({
-        action: {
-          type: 'CEP18',
-          recipientKey: '',
-          recipientKeyType: 'accountHash',
-          ownerKey: OWNER_KEY,
-          ownerKeyType: 'publicKey',
-          args: {},
-        } as never,
-      }),
+      baseRequest({ action: getTxSignatureRequestCep18Action(tx, {}, null) }),
     );
 
-    expect(hashes).toContain(getHashByType(OWNER_KEY, 'publicKey'));
+    expect(hashes).toContain(owner);
   });
 
   it('includes account links listed in the args of a CEP18 action', () => {

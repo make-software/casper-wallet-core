@@ -201,13 +201,10 @@ describe('getTxSignatureRequestCep18Action — decimals', () => {
     expect(action.formattedDecimalAmount).toBe('1,000');
     expect(action.symbol).toBe('');
     expect(action.amount).toBe('1000');
-    expect(action.hasTrustedDecimals).toBe(false);
   };
 
   it('applies trusted decimals and symbol', () => {
     const action = withPackage({});
-
-    expect(action.hasTrustedDecimals).toBe(true);
     expect(action.decimals).toBe(2);
     expect(action.decimalAmount).toBe('10');
     expect(action.symbol).toBe('MUSD');
@@ -222,8 +219,6 @@ describe('getTxSignatureRequestCep18Action — decimals', () => {
 
   it('applies zero decimals when flagged as known', () => {
     const action = withPackage({ decimals: 0, hasDecimals: true });
-
-    expect(action.hasTrustedDecimals).toBe(true);
     expect(action.decimals).toBe(0);
     expect(action.decimalAmount).toBe('1000');
     expect(action.symbol).toBe('MUSD');

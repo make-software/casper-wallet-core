@@ -60,7 +60,7 @@ export class EIP712SignatureRequestDto implements IEIP712SignatureRequest {
       typedData,
       {
         resolveAccountInfo: accountHash =>
-          getAccountInfoFromMap(accountInfoMap, accountHash, 'accountHash') ?? null,
+          getAccountInfoFromMap(accountInfoMap, accountHash, 'accountHash'),
         resolveContractPackage: packageHash => contractPackageMap[packageHash] ?? null,
         resolveToken: packageHash => {
           const pkg = contractPackageMap[packageHash];
@@ -82,9 +82,11 @@ export class EIP712SignatureRequestDto implements IEIP712SignatureRequest {
     );
 
     const signingKeyType = deriveKeyType(signingPublicKeyHex);
-    // getAccountInfoFromMap yields runtime `undefined` for a missing key; normalize to null for Maybe<>.
-    this.signingAccountInfo =
-      getAccountInfoFromMap(accountInfoMap, signingPublicKeyHex, signingKeyType) ?? null;
+    this.signingAccountInfo = getAccountInfoFromMap(
+      accountInfoMap,
+      signingPublicKeyHex,
+      signingKeyType,
+    );
     this.signingKey = this.signingAccountInfo?.publicKey || signingPublicKeyHex;
     this.signingKeyType = this.signingAccountInfo?.publicKey ? 'publicKey' : signingKeyType;
 
