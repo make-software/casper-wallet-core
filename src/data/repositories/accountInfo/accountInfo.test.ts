@@ -3,7 +3,9 @@ import {
   createMockHttpProvider,
   makeAccountsInfoResponse,
   makeCsprBalanceResponse,
+  makeFakePublicKey,
 } from '../../../__test-utils__';
+import { getAccountHashFromPublicKey } from '../../../utils/casperSdk/accountHash';
 import {
   AccountInfoError,
   CasperWalletApiByNetworkUrl,
@@ -75,8 +77,8 @@ describe('AccountInfoRepository', () => {
         data: {
           name: 'foo.cspr',
           expires_at: '2099-01-01T00:00:00.000Z',
-          resolved_public_key: 'pk',
-          resolved_hash: 'h',
+          resolved_public_key: makeFakePublicKey(),
+          resolved_hash: getAccountHashFromPublicKey(makeFakePublicKey()),
           account_info: null,
           centralized_account_info: null,
         },
@@ -84,7 +86,7 @@ describe('AccountInfoRepository', () => {
       const repo = new AccountInfoRepository(http, CasperWalletApiByNetworkUrl);
 
       const out = await repo.resolveAccountFromCsprName('foo.cspr', 'mainnet');
-      expect(out!.publicKey).toBe('pk');
+      expect(out!.publicKey).toBe(makeFakePublicKey());
     });
 
     it('returns null for expired resolution', async () => {
