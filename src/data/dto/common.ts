@@ -62,10 +62,10 @@ export const getAccountInfoFromMap = (
   accountsInfoMap: Record<string, IAccountInfo>,
   hash: Maybe<string>,
   keyType?: Maybe<AccountKeyType>,
-) => {
+): Maybe<IAccountInfo> => {
   const h = getHashByType(hash, keyType);
 
-  return h ? accountsInfoMap[h] : null;
+  return (h && accountsInfoMap[h]) || null;
 };
 
 export enum ContractTypeId {

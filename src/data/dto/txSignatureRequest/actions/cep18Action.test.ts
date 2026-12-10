@@ -178,6 +178,13 @@ describe('getTxSignatureRequestCep18Action — counterparty', () => {
     expect(action.ownerKey).toBe(B);
     expect(action.ownerKeyType).toBe('accountHash');
   });
+
+  it('returns null account info for parties missing from accountInfoMap', () => {
+    const action = run('transfer_from', { owner: accountKey(B), recipient: accountKey(A) });
+
+    expect(action.ownerAccountInfo).toBeNull();
+    expect(action.recipientAccountInfo).toBeNull();
+  });
 });
 
 describe('getTxSignatureRequestCep18Action — decimals', () => {

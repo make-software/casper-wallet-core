@@ -51,8 +51,8 @@ describe('dto/common helpers', () => {
       );
     });
 
-    it('returns undefined when not found (record lookup)', () => {
-      expect(getAccountInfoFromMap(map, 'unknown', 'accountHash')).toBeUndefined();
+    it('returns null when not found', () => {
+      expect(getAccountInfoFromMap(map, 'unknown', 'accountHash')).toBeNull();
     });
 
     it('returns null when hash is null/undefined', () => {
