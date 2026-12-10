@@ -7,6 +7,7 @@ import {
   IContractPackageRepository,
   IGetContractPackageParams,
   IHttpDataProvider,
+  ILogger,
   isContractPackageError,
 } from '../../../domain';
 import { IContractPackageCloudResponse } from './types';
@@ -19,6 +20,7 @@ export class ContractPackageRepository implements IContractPackageRepository {
   constructor(
     private _httpProvider: IHttpDataProvider,
     private _casperWalletApiUrl: Record<CasperNetwork, string>,
+    private _log?: ILogger,
   ) {}
 
   async getContractPackage({
@@ -34,10 +36,18 @@ export class ContractPackageRepository implements IContractPackageRepository {
         ...(withProxyHeader ? { headers: CSPR_API_PROXY_HEADERS } : {}),
       });
 
-      if (
-        !resp?.data ||
-        normalizeHash(resp.data.contract_package_hash) !== normalizeHash(contractPackageHash)
-      ) {
+      if (!resp?.data) {
+        return null;
+      }
+
+      const requestedHash = normalizeHash(contractPackageHash);
+      const returnedHash = normalizeHash(resp.data.contract_package_hash);
+
+      if (returnedHash !== requestedHash) {
+        this._log?.reportError(
+          new Error(`Requested package ${requestedHash}, API returned ${returnedHash}`),
+          'ContractPackageRepository.getContractPackage: package hash mismatch',
+        );
         return null;
       }
 
@@ -57,5 +67,5 @@ export class ContractPackageRepository implements IContractPackageRepository {
 }
 
 function normalizeHash(hash: Maybe<string> | undefined) {
-  return (hash ?? '').toLowerCase().replace(/^(0x|hash-|contract-package-)/, '');
+  return (hash ?? '').toLowerCase().replace(/^(0x|hash-|package-|contract-package-)/, '');
 }

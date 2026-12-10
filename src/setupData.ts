@@ -63,6 +63,7 @@ export const setupDataRepositories = ({
   const accountInfoRepository = new AccountInfoRepository(
     httpDataProvider,
     casperWalletApiByNetworkUrl,
+    log,
   );
   const tokensRepository = new TokensRepository(httpDataProvider, casperWalletApiByNetworkUrl);
   const onRampRepository = new OnRampRepository(httpDataProvider);
@@ -80,6 +81,7 @@ export const setupDataRepositories = ({
   const contractPackageRepository = new ContractPackageRepository(
     httpDataProvider,
     casperWalletApiByNetworkUrl,
+    log,
   );
   // Its own provider, without the wallet-API credential: the trade API is a different host, and
   // `setAuthHeader` writes `Authorization` on the whole apisauce instance rather than per request.
