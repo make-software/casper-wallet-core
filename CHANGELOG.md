@@ -26,6 +26,11 @@ the new fields below. An app that bumps core without rendering `proxyArgs` and
   arguments do not re-serialise to their exact bytes or carry a URef at any depth, whose `args`
   is not a byte list, or whose `attached_value` is not U512 is shown as plain WASM.
 
+### Fixed
+
+- A map argument on any contract-call card, and a CSPR.market `tokens` map, now lists an entry
+  keyed `"__proto__"`; it was dropped before.
+
 ## [Unreleased] — NFT approval card: parties and token per standard
 
 **Release with the app update.** CEP-95 calls now reach the NFT card, and that card's leftover

@@ -100,7 +100,7 @@ export function getNftTokenIdsFromArguments(tx: Transaction) {
   const ids = [
     ...(token_ids?.list?.toJSON?.() ?? []),
     ...(tokens?.list?.toJSON?.() ?? []),
-    ...Object.keys(tokens?.map?.getMap() ?? {}),
+    ...(tokens?.map?.getData().map(entry => entry.inner1.toString()) ?? []),
     token_id?.ui64?.toString(),
   ].filter(isNotEmpty<string>);
 

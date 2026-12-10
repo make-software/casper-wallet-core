@@ -147,18 +147,16 @@ function parseArg(
     }
 
     case TypeID.Map: {
-      const map = arg.map?.getMap();
-
-      if (!map) {
-        return [key, { type: 'map', value: {} }];
-      }
+      const entries = arg.map?.getData() ?? [];
 
       return [
         key,
         {
           type: 'map',
           value: Object.fromEntries(
-            Object.entries(map).map(entry => parseArg(entry, accountInfoMap, chainName)),
+            entries.map(entry =>
+              parseArg([entry.inner1.toString(), entry.inner2], accountInfoMap, chainName),
+            ),
           ),
         },
       ];

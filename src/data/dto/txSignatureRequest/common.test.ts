@@ -1,5 +1,7 @@
 import {
   Args,
+  CLTypeString,
+  CLTypeUInt512,
   CLValue,
   ContractCallBuilder,
   Conversions,
@@ -12,6 +14,7 @@ import {
   checkIsWasmProxyTx,
   getAccountHashesFromTxSignatureRequest,
   getContractInfo,
+  getNftTokenIdsFromArguments,
   getWasmProxyContractPackageHash,
 } from './common';
 import { getTxSignatureRequestCep18Action } from './actions/cep18Action';
@@ -208,6 +211,24 @@ describe('getContractInfo', () => {
     expect(info.contractPackageHash).toBe(TX_PACKAGE_HASH);
     expect(info.contractLink).toContain(TX_PACKAGE_HASH);
     expect(info.contractLink).not.toContain(API_PACKAGE_HASH);
+  });
+});
+
+describe('getNftTokenIdsFromArguments', () => {
+  it('returns every token ID key of a tokens map, including "__proto__"', () => {
+    const tokens = CLValue.newCLMap(CLTypeString, CLTypeUInt512);
+    tokens.map!.append(CLValue.newCLString('__proto__'), CLValue.newCLUInt512('1'));
+    tokens.map!.append(CLValue.newCLString('42'), CLValue.newCLUInt512('2'));
+    const tx = new ContractCallBuilder()
+      .byPackageHash('ab'.repeat(32))
+      .entryPoint('make_offer')
+      .from(PrivateKey.generate(KeyAlgorithm.ED25519).publicKey)
+      .chainName('casper-test')
+      .payment(2_500_000_000)
+      .runtimeArgs(Args.fromMap({ tokens }))
+      .build();
+
+    expect(getNftTokenIdsFromArguments(tx)).toEqual(['__proto__', '42']);
   });
 });
 
