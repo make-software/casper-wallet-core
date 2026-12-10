@@ -9,6 +9,7 @@
  */
 import {
   Args,
+  CLTypeUInt256,
   CLValue,
   ContractCallBuilder,
   Key,
@@ -163,6 +164,9 @@ describe('TxSignatureRequestDto — action mapping per fixture', () => {
       expect(isTxSignatureRequestNftAction(dto.action)).toBe(true);
       if (isTxSignatureRequestNftAction(dto.action)) {
         expect(dto.action.entryPoint).toBe('burn');
+        expect(dto.action.nftTokenIds).toEqual(['101']);
+        expect(dto.action.amountOfNFTs).toBe(1);
+        expect(dto.action.isTokenUnknown).toBe(false);
       }
     });
 
@@ -328,18 +332,23 @@ describe('getTxSignatureRequestAction — target version', () => {
     latestVersionContractTypeId,
   });
 
-  const build = (target: (b: ContractCallBuilder) => ContractCallBuilder, entryPoint: string) =>
+  const accountKey = (hash: string) => CLValue.newCLKey(Key.newKey(`account-hash-${hash}`));
+  const defaultArgs = {
+    recipient: accountKey('ee'.repeat(32)),
+    amount: CLValue.newCLUInt256('1000'),
+  };
+
+  const build = (
+    target: (b: ContractCallBuilder) => ContractCallBuilder,
+    entryPoint: string,
+    args: Record<string, CLValue> = defaultArgs,
+  ) =>
     target(new ContractCallBuilder())
       .entryPoint(entryPoint)
       .from(sender)
       .chainName('casper-test')
       .payment(2_500_000_000)
-      .runtimeArgs(
-        Args.fromMap({
-          recipient: CLValue.newCLKey(Key.newKey(`account-hash-${'ee'.repeat(32)}`)),
-          amount: CLValue.newCLUInt256('1000'),
-        }),
-      )
+      .runtimeArgs(Args.fromMap(args))
       .build();
 
   const actionFor = (tx: Transaction, typeId: number) =>
@@ -390,6 +399,99 @@ describe('getTxSignatureRequestAction — target version', () => {
     const action = actionFor(
       build(b => b.byHash(CONTRACT_HASH), 'burn'),
       7,
+    );
+    expect(isTxSignatureRequestUnknownContractAction(action)).toBe(true);
+  });
+
+  const A = 'aa'.repeat(32);
+  const B = 'bb'.repeat(32);
+  const C = 'cc'.repeat(32);
+  const cep95Args = {
+    from: accountKey(B),
+    to: accountKey(A),
+    token_id: CLValue.newCLUInt256('1000000000000000000000'),
+  };
+  const cep78Args = {
+    source_key: accountKey(B),
+    target_key: accountKey(A),
+    token_id: CLValue.newCLUint64(7),
+  };
+  const cep47Args = {
+    recipient: accountKey(A),
+    token_ids: CLValue.newCLList(CLTypeUInt256, [CLValue.newCLUInt256('7')]),
+  };
+
+  it.each<[string, number, Record<string, CLValue>]>([
+    ['transfer_from', 10, cep95Args],
+    ['safe_transfer_from', 10, cep95Args],
+    ['transfer', 7, cep78Args],
+    ['transfer', 5, cep47Args],
+    ['transfer', 8, cep78Args],
+  ])('shows %s on contract type %i as an NFT action', (entryPoint, typeId, args) => {
+    const action = actionFor(
+      build(b => b.byPackageHash(PACKAGE_HASH), entryPoint, args),
+      typeId,
+    );
+    expect(isTxSignatureRequestNftAction(action)).toBe(true);
+  });
+
+  it('reads a CEP-95 request with the CEP-95 table and ignores a decoy recipient', () => {
+    const action = actionFor(
+      build(b => b.byPackageHash(PACKAGE_HASH), 'transfer_from', {
+        ...cep95Args,
+        recipient: accountKey(C),
+      }),
+      10,
+    );
+
+    expect(isTxSignatureRequestNftAction(action)).toBe(true);
+    if (isTxSignatureRequestNftAction(action)) {
+      expect(action.recipientKey).toBe(A);
+      expect(action.ownerKey).toBe(B);
+      expect(action.nftTokenIds).toEqual(['1000000000000000000000']);
+    }
+  });
+
+  it('reads a CEP-78 request with the CEP-78 table and ignores a decoy recipient', () => {
+    const action = actionFor(
+      build(b => b.byPackageHash(PACKAGE_HASH), 'transfer', {
+        ...cep78Args,
+        recipient: accountKey(C),
+      }),
+      7,
+    );
+
+    expect(isTxSignatureRequestNftAction(action)).toBe(true);
+    if (isTxSignatureRequestNftAction(action)) {
+      expect(action.recipientKey).toBe(A);
+      expect(action.nftTokenIds).toEqual(['7']);
+    }
+  });
+
+  it('shows an NFT call with an unknown token as an unknown contract call', () => {
+    const action = actionFor(
+      build(b => b.byPackageHash(PACKAGE_HASH), 'transfer_from', {
+        from: cep95Args.from,
+        to: cep95Args.to,
+      }),
+      10,
+    );
+
+    expect(isTxSignatureRequestUnknownContractAction(action)).toBe(true);
+  });
+
+  it('shows a CEP-95 call pinned to a package version as an unknown contract call', () => {
+    const action = actionFor(
+      build(b => b.byPackageHash(PACKAGE_HASH, 1), 'transfer_from'),
+      10,
+    );
+    expect(isTxSignatureRequestUnknownContractAction(action)).toBe(true);
+  });
+
+  it('shows a CEP-95 call to a non-NFT entry point as an unknown contract call', () => {
+    const action = actionFor(
+      build(b => b.byPackageHash(PACKAGE_HASH), 'balance_of'),
+      10,
     );
     expect(isTxSignatureRequestUnknownContractAction(action)).toBe(true);
   });

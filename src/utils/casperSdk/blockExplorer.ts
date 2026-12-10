@@ -50,6 +50,7 @@ export const getBlockExplorerHashUrl = (chainName: string, hash: string): Maybe<
   return `${CasperLiveUrl[network]}/search/${hash}`;
 };
 
+/** cspr.live URL of an NFT, with the token id percent-encoded as one path segment; null when an input is missing. */
 export const getContractNftUrl = (
   chainName: string,
   collectionHash: Maybe<string>,
@@ -61,5 +62,5 @@ export const getContractNftUrl = (
     return null;
   }
 
-  return `${CasperLiveUrl[network]}/contracts/${collectionHash}/nfts/${tokenId}`;
+  return `${CasperLiveUrl[network]}/contracts/${collectionHash}/nfts/${encodeURIComponent(tokenId)}`;
 };

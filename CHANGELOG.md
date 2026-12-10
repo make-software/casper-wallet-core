@@ -4,6 +4,33 @@ All notable changes to **CasperWalletCore** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] — NFT approval card: parties and token per standard
+
+**Release with the app update.** CEP-95 calls now reach the NFT card, and that card's leftover
+arguments and owner exist only in the new fields below. An app that bumps core without rendering
+`args`, `ownerKey` and `ownerAccountInfo` on the NFT card shows those arguments nowhere.
+
+### Added
+
+- `ITxSignatureRequestNFTAction` gains `ownerKey`, `ownerKeyType`, `ownerAccountInfo` (the account
+  the token moves from, or null), `args` (arguments the card does not show elsewhere) and
+  `isTokenUnknown`. Render `args` and the owner on the NFT card.
+- CEP-95 (`ContractTypeId.CEP95NFT`) `transfer_from`, `safe_transfer_from`, `approve` and
+  `set_approval_for_all` are NFT actions in the signing path. Deploy history is unchanged.
+
+### Changed
+
+- NFT recipient, owner and token are read from the argument the contract's standard and entry
+  point define. Look-alike arguments (`recipient`, `token_ids`, …) no longer override them and
+  appear in `args` instead.
+- An NFT request whose token is missing, ambiguous, mistyped or not displayable is returned as an
+  unknown contract call, so `isTokenUnknown` is never `true` on a signing request.
+- `collectionHash`, `collectionName` and token links on the NFT signing card come from the called
+  package, not from a `collection` argument.
+- `getContractNftUrl` percent-encodes the token id.
+- NFT metadata values over 10,000 characters are cut to that length plus `…` and are never used as
+  a preview URL.
+
 ## [2.1.0] - 2026-11-02 — EIP-712: Permit2 and a stricter signing screen
 
 The approval screen now shows exactly what is hashed, and typed data it cannot show faithfully

@@ -6,6 +6,7 @@ import {
   getCsprFiatAmount,
   getHashByType,
   getMarketDataProviderUrl,
+  getNftStandard,
   getNftTokenUrlsMap,
   getPreferredTokenMarketData,
   isCep18Action,
@@ -135,6 +136,20 @@ describe('dto/common helpers', () => {
       expect(isNftAction('transfer', ContractTypeId.CEP47Nft)).toBe(true);
       expect(isNftAction('transfer', ContractTypeId.CEP78Nft)).toBe(true);
       expect(isNftAction('transfer', ContractTypeId.Cep18)).toBe(false);
+    });
+
+    it('isNftAction does not classify CEP-95 (deploy history unchanged)', () => {
+      expect(isNftAction('transfer_from', ContractTypeId.CEP95NFT)).toBe(false);
+    });
+
+    it('getNftStandard maps contract type ids to NFT standards', () => {
+      expect(getNftStandard(4)).toBe('CEP47');
+      expect(getNftStandard(5)).toBe('CEP47');
+      expect(getNftStandard(7)).toBe('CEP78');
+      expect(getNftStandard(8)).toBe('CEP78');
+      expect(getNftStandard(10)).toBe('CEP95');
+      expect(getNftStandard(2)).toBeNull();
+      expect(getNftStandard(null)).toBeNull();
     });
   });
 
