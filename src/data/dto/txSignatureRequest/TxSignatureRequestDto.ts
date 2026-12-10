@@ -13,6 +13,7 @@ import {
   ISignaturesCollectedInfo,
   ITxSignatureRequest,
   ITxSignatureRequestActionUnion,
+  NftStandard,
 } from '../../../domain';
 import { Maybe } from '../../../typings';
 import { formatTokenBalance, isKeysEqual } from '../../../utils';
@@ -20,8 +21,9 @@ import {
   deriveKeyType,
   getAccountInfoFromMap,
   getCsprFiatAmount,
+  getNftStandard,
   isCep18Action,
-  isNftAction,
+  isNftSignatureRequestAction,
 } from '../common';
 import {
   getTxSignatureRequestAssociatedKeysAction,
@@ -201,12 +203,15 @@ export function getTxSignatureRequestAction(
         hasCep18Amount(tx)
       ) {
         return getTxSignatureRequestCep18Action(tx, accountInfoMap, contractPackage);
-      } else if (isNftAction(tx.entryPoint.customEntryPoint ?? '', contractTypeId)) {
+      } else if (
+        isNftSignatureRequestAction(tx.entryPoint.customEntryPoint ?? '', contractTypeId)
+      ) {
         return getTxSignatureRequestNFTAction(
           tx,
           accountInfoMap,
           contractPackage,
           collectionContractPackage,
+          getNftStandard(contractTypeId) as NftStandard,
         );
       }
 

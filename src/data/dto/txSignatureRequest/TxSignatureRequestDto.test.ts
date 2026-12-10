@@ -393,6 +393,36 @@ describe('getTxSignatureRequestAction — target version', () => {
     );
     expect(isTxSignatureRequestUnknownContractAction(action)).toBe(true);
   });
+
+  it.each([
+    ['transfer_from', 10],
+    ['safe_transfer_from', 10],
+    ['transfer', 7],
+    ['transfer', 5],
+    ['transfer', 8],
+  ])('shows %s on contract type %i as an NFT action', (entryPoint, typeId) => {
+    const action = actionFor(
+      build(b => b.byPackageHash(PACKAGE_HASH), entryPoint),
+      typeId,
+    );
+    expect(isTxSignatureRequestNftAction(action)).toBe(true);
+  });
+
+  it('shows a CEP-95 call pinned to a package version as an unknown contract call', () => {
+    const action = actionFor(
+      build(b => b.byPackageHash(PACKAGE_HASH, 1), 'transfer_from'),
+      10,
+    );
+    expect(isTxSignatureRequestUnknownContractAction(action)).toBe(true);
+  });
+
+  it('shows a CEP-95 call to a non-NFT entry point as an unknown contract call', () => {
+    const action = actionFor(
+      build(b => b.byPackageHash(PACKAGE_HASH), 'balance_of'),
+      10,
+    );
+    expect(isTxSignatureRequestUnknownContractAction(action)).toBe(true);
+  });
 });
 
 describe('getTxSignatureRequestAction — CEP-18 amount type', () => {

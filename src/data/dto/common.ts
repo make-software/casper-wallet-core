@@ -13,6 +13,7 @@ import {
   IAccountInfo,
   IContractPackage,
   NFT_ACTION_ENTRY_POINTS,
+  NftStandard,
   SupportedMarketDataProviders,
 } from '../../domain';
 import { Maybe } from '../../typings';
@@ -149,6 +150,31 @@ export function isNftAction(entryPointName: string, contractTypeId?: Maybe<numbe
       contractTypeId === ContractTypeId.CustomCEP78Nft ||
       contractTypeId === ContractTypeId.CustomCEP47Nft) &&
     NFT_ACTION_ENTRY_POINTS.includes(entryPointName.toLowerCase())
+  );
+}
+
+const NFT_STANDARD_BY_CONTRACT_TYPE: Partial<Record<number, NftStandard>> = {
+  [ContractTypeId.CEP47Nft]: 'CEP47',
+  [ContractTypeId.CustomCEP47Nft]: 'CEP47',
+  [ContractTypeId.CEP78Nft]: 'CEP78',
+  [ContractTypeId.CustomCEP78Nft]: 'CEP78',
+  [ContractTypeId.CEP95NFT]: 'CEP95',
+};
+
+/** NFT standard of a contract type id, or null when the type is not an NFT contract. */
+export function getNftStandard(contractTypeId?: Maybe<number>): Maybe<NftStandard> {
+  return contractTypeId == null ? null : (NFT_STANDARD_BY_CONTRACT_TYPE[contractTypeId] ?? null);
+}
+
+/** Whether a signing request's call targets an NFT contract with an NFT entry point, CEP-95 included. */
+export function isNftSignatureRequestAction(
+  entryPointName: string,
+  contractTypeId?: Maybe<number>,
+): boolean {
+  const entryPoint = entryPointName.toLowerCase();
+  return (
+    getNftStandard(contractTypeId) !== null &&
+    (NFT_ACTION_ENTRY_POINTS.includes(entryPoint) || entryPoint === 'safe_transfer_from')
   );
 }
 

@@ -1,5 +1,10 @@
 import { Transaction } from 'casper-js-sdk';
-import { IAccountInfo, IContractPackage, ITxSignatureRequestNFTAction } from '../../../../domain';
+import {
+  IAccountInfo,
+  IContractPackage,
+  ITxSignatureRequestNFTAction,
+  NftStandard,
+} from '../../../../domain';
 import { Maybe } from '../../../../typings';
 import { getAccountInfoFromMap, getNftTokenUrlsMap } from '../../common';
 import {
@@ -15,6 +20,7 @@ export function getTxSignatureRequestNFTAction(
   accountInfoMap: Record<string, IAccountInfo> = {},
   contractPackage: Maybe<IContractPackage>,
   collectionContractPackage: Maybe<IContractPackage>,
+  _standard: NftStandard,
 ): ITxSignatureRequestNFTAction {
   const { recipientKey, recipientKeyType } = getNftRecipientKeys(tx);
   const recipientAccountInfo = getAccountInfoFromMap(
