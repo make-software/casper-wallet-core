@@ -155,12 +155,20 @@ export function getTxSignatureRequestAction(
     case TransactionEntryPointEnum.ChangeBidPublicKey:
     case TransactionEntryPointEnum.AddReservations:
     case TransactionEntryPointEnum.CancelReservations:
-      return getTxSignatureRequestAuctionAction(
-        tx,
-        accountInfoMap,
-        csprFiatRate,
-        senderPublicKeyHex,
-        contractPackage,
+      return (
+        getTxSignatureRequestAuctionAction(
+          tx,
+          accountInfoMap,
+          csprFiatRate,
+          senderPublicKeyHex,
+          contractPackage,
+        ) ??
+        getTxSignatureRequestUnknownContractAction(
+          tx,
+          accountInfoMap,
+          contractPackage,
+          csprFiatRate,
+        )
       );
 
     case TransactionEntryPointEnum.Call: {
@@ -178,12 +186,20 @@ export function getTxSignatureRequestAction(
 
     case TransactionEntryPointEnum.Custom: {
       if (network && isContractSpecificContractCall(tx, AuctionManagerContractInfo[network])) {
-        return getTxSignatureRequestAuctionAction(
-          tx,
-          accountInfoMap,
-          csprFiatRate,
-          senderPublicKeyHex,
-          contractPackage,
+        return (
+          getTxSignatureRequestAuctionAction(
+            tx,
+            accountInfoMap,
+            csprFiatRate,
+            senderPublicKeyHex,
+            contractPackage,
+          ) ??
+          getTxSignatureRequestUnknownContractAction(
+            tx,
+            accountInfoMap,
+            contractPackage,
+            csprFiatRate,
+          )
         );
       } else if (
         network &&

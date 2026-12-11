@@ -179,6 +179,17 @@ export interface ITxSignatureRequestAssociatedKeysAction
   readonly contractLink: Maybe<string>;
 }
 
+export interface IAuctionReservation {
+  /** `publicKey`: `delegator` is a public key hex; `purse`: a 32-byte purse address hex. */
+  readonly delegatorKind: 'publicKey' | 'purse';
+  readonly delegator: string;
+  readonly delegatorAccountInfo: Maybe<IAccountInfo>;
+  readonly validator: string;
+  readonly validatorAccountInfo: Maybe<IAccountInfo>;
+  /** Delegation rate in percent for `add_reservations`; null for `cancel_reservations`. */
+  readonly delegationRate: Maybe<number>;
+}
+
 export interface ITxSignatureRequestAuctionAction
   extends
     ITxSignatureRequestAction,
@@ -203,6 +214,10 @@ export interface ITxSignatureRequestAuctionAction
   readonly contractPackageHash: Maybe<string>;
   readonly contractHash: Maybe<string>;
   readonly contractLink: Maybe<string>;
+  /** Arguments the card does not show elsewhere, keyed by argument name. */
+  readonly args: Record<string, ITxSignatureRequestArg>;
+  /** Reservations of `add_reservations` / `cancel_reservations` in call order; otherwise null. */
+  readonly reservations: Maybe<IAuctionReservation[]>;
 }
 
 export interface ITxSignatureRequestUnknownContractAction extends ITxSignatureRequestAction {
