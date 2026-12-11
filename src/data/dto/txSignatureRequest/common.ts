@@ -1,4 +1,4 @@
-import { Args, CLValue, Transaction, TypeID } from 'casper-js-sdk';
+import { Args, CLTypeByteArray, CLValue, Transaction, TypeID } from 'casper-js-sdk';
 import { Maybe } from '../../../typings';
 import {
   getBlockExplorerContractPackageUrl,
@@ -100,7 +100,7 @@ export function getNftTokenIdsFromArguments(tx: Transaction) {
   const ids = [
     ...(token_ids?.list?.toJSON?.() ?? []),
     ...(tokens?.list?.toJSON?.() ?? []),
-    ...Object.keys(tokens?.map?.getMap() ?? {}),
+    ...(tokens?.map?.getData().map(entry => entry.inner1.toString()) ?? []),
     token_id?.ui64?.toString(),
   ].filter(isNotEmpty<string>);
 
@@ -122,9 +122,36 @@ export function checkIsWasmProxyTx(tx: Transaction, isWasmProxyOnApi: boolean): 
   return Boolean(isWasmProxyOnApi && contract_package_hash && entry_point);
 }
 
+const normalisePackageHash = (value: CLValue) =>
+  value
+    .toString()
+    .toLowerCase()
+    .replace(/^(0x|hash-|package-|contract-package-)/, '');
+
+const isPackageHashBytes = (value: CLValue) =>
+  value.type instanceof CLTypeByteArray && value.type.size === 32;
+
+/**
+ * The proxy's target package from `contract_package_hash` or `package_hash`.
+ * Returns null when neither is present, when both are present and differ, or when the one
+ * returned is not a 32-byte `ByteArray`.
+ */
 export function getWasmProxyContractPackageHash(args: Args): Maybe<CLValue> {
   try {
-    return args?.getByName('contract_package_hash') ?? args?.getByName('package_hash') ?? null;
+    const contractPackageHash = args?.getByName('contract_package_hash');
+    const packageHash = args?.getByName('package_hash');
+
+    if (
+      contractPackageHash &&
+      packageHash &&
+      normalisePackageHash(contractPackageHash) !== normalisePackageHash(packageHash)
+    ) {
+      return null;
+    }
+
+    const target = contractPackageHash ?? packageHash;
+
+    return target && isPackageHashBytes(target) ? target : null;
   } catch {
     return null;
   }
@@ -201,7 +228,10 @@ export const getAccountHashesFromTxSignatureRequest = (
   }
 
   if (isTxSignatureRequestWasmProxyAction(signatureRequest.action)) {
-    const accountsData = findAccountLinksOnArgs(signatureRequest.action.args);
+    const accountsData = [
+      ...findAccountLinksOnArgs(signatureRequest.action.args),
+      ...findAccountLinksOnArgs(signatureRequest.action.proxyArgs),
+    ];
     hashes.push(...accountsData.map(data => getHashByType(data.accountKey, data.keyType)));
   }
 

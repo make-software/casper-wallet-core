@@ -168,7 +168,7 @@ export function getTxSignatureRequestAction(
 
       if (isWasmProxyTx) {
         return (
-          getTxSignatureRequestWasmProxyAction(tx, accountInfoMap, contractPackage) ??
+          getTxSignatureRequestWasmProxyAction(tx, csprFiatRate, accountInfoMap, contractPackage) ??
           getTxSignatureRequestWasmAction(tx, accountInfoMap)
         );
       }

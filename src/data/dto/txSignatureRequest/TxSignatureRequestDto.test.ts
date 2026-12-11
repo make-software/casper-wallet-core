@@ -11,10 +11,13 @@ import {
   Args,
   CLTypeUInt256,
   CLValue,
+  CLTypeUInt8,
   ContractCallBuilder,
+  Conversions,
   Key,
   KeyAlgorithm,
   PrivateKey,
+  SessionBuilder,
   Transaction,
 } from 'casper-js-sdk';
 import * as fs from 'fs';
@@ -24,6 +27,7 @@ import {
   TxSignatureRequestDto,
   type TxSignatureRequestDtoProps,
 } from './TxSignatureRequestDto';
+import { getCsprFiatAmount } from '../common';
 import {
   isTxSignatureRequestAssociatedKeysAction,
   isTxSignatureRequestAuctionAction,
@@ -267,8 +271,71 @@ describe('TxSignatureRequestDto — action mapping per fixture', () => {
       expect(isTxSignatureRequestWasmProxyAction(dto.action)).toBe(true);
     });
 
+    it('shows the fixture proxy target args, outer args and attached CSPR separately', () => {
+      const dto = baseDto('wasm-proxy', { isWasmProxyOnApi: true });
+
+      expect(isTxSignatureRequestWasmProxyAction(dto.action)).toBe(true);
+      if (isTxSignatureRequestWasmProxyAction(dto.action)) {
+        expect(Object.keys(dto.action.args)).toEqual(['amount']);
+        expect(Object.keys(dto.action.proxyArgs)).toEqual(['amount']);
+        expect(dto.action.attachedValue).toBe('1000000000');
+        expect(dto.action.attachedValueDecimal).toBe('1');
+        expect(dto.action.formattedAttachedValue).toBe('1');
+        expect(dto.action.attachedValueFiat).toBe(getCsprFiatAmount('1000000000', '0.05'));
+      }
+    });
+
     it('falls back to WASM when isWasmProxyOnApi is false even for proxy-shaped args', () => {
       const dto = baseDto('wasm-proxy', { isWasmProxyOnApi: false });
+      expect(isTxSignatureRequestWasmAction(dto.action)).toBe(true);
+    });
+
+    it('falls back to WASM when the embedded args do not re-serialise to their bytes', () => {
+      const duplicateNames =
+        '02000000' +
+        '06000000616d6f756e74020000000101' +
+        '08' +
+        '06000000616d6f756e74020000000102' +
+        '08';
+      const tx = new SessionBuilder()
+        .wasm(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]))
+        .from(PrivateKey.generate(KeyAlgorithm.ED25519).publicKey)
+        .chainName('casper-test')
+        .payment(15_000_000_000)
+        .runtimeArgs(
+          Args.fromMap({
+            contract_package_hash: CLValue.newCLByteArray(new Uint8Array(32).fill(1)),
+            entry_point: CLValue.newCLString('buy'),
+            args: CLValue.newCLList(
+              CLTypeUInt8,
+              Array.from(Conversions.decodeBase16(duplicateNames), b => CLValue.newCLUint8(b)),
+            ),
+          }),
+        )
+        .build();
+
+      const dto = baseDto('wasm-proxy', { tx, isWasmProxyOnApi: true });
+
+      expect(isTxSignatureRequestWasmAction(dto.action)).toBe(true);
+    });
+
+    it('falls back to WASM when contract_package_hash and package_hash differ', () => {
+      const tx = new SessionBuilder()
+        .wasm(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]))
+        .from(PrivateKey.generate(KeyAlgorithm.ED25519).publicKey)
+        .chainName('casper-test')
+        .payment(15_000_000_000)
+        .runtimeArgs(
+          Args.fromMap({
+            contract_package_hash: CLValue.newCLByteArray(new Uint8Array(32).fill(1)),
+            package_hash: CLValue.newCLByteArray(new Uint8Array(32).fill(2)),
+            entry_point: CLValue.newCLString('buy'),
+          }),
+        )
+        .build();
+
+      const dto = baseDto('wasm-proxy', { tx, isWasmProxyOnApi: true });
+
       expect(isTxSignatureRequestWasmAction(dto.action)).toBe(true);
     });
   });
