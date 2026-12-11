@@ -146,6 +146,66 @@ describe('getAccountHashesFromTxSignatureRequest', () => {
     expect(hashes.length).toBeGreaterThan(0);
   });
 
+  const DELEGATOR_KEY = '01' + 'd4'.repeat(32);
+  const VALIDATOR_KEY = '01' + 'a1'.repeat(32);
+
+  it('includes reservation delegators and validators for AUCTION action', () => {
+    const hashes = getAccountHashesFromTxSignatureRequest(
+      baseRequest({
+        action: {
+          type: 'AUCTION',
+          fromValidator: null,
+          toValidator: null,
+          args: {},
+          reservations: [
+            { delegatorKind: 'publicKey', delegator: DELEGATOR_KEY, validator: VALIDATOR_KEY },
+          ],
+        } as never,
+      }),
+    );
+
+    expect(hashes).toEqual(
+      expect.arrayContaining([
+        getHashByType(DELEGATOR_KEY, 'publicKey'),
+        getHashByType(VALIDATOR_KEY, 'publicKey'),
+      ]),
+    );
+  });
+
+  it('skips a purse delegator of an AUCTION reservation', () => {
+    const purse = 'e5'.repeat(32);
+    const hashes = getAccountHashesFromTxSignatureRequest(
+      baseRequest({
+        action: {
+          type: 'AUCTION',
+          fromValidator: null,
+          toValidator: null,
+          args: {},
+          reservations: [{ delegatorKind: 'purse', delegator: purse, validator: VALIDATOR_KEY }],
+        } as never,
+      }),
+    );
+
+    expect(hashes).toContain(getHashByType(VALIDATOR_KEY, 'publicKey'));
+    expect(hashes).not.toContain(purse);
+  });
+
+  it('includes account links from AUCTION args', () => {
+    const hashes = getAccountHashesFromTxSignatureRequest(
+      baseRequest({
+        action: {
+          type: 'AUCTION',
+          fromValidator: null,
+          toValidator: null,
+          reservations: null,
+          args: { delegator: { type: 'accountLink', value: DELEGATOR_KEY } },
+        } as never,
+      }),
+    );
+
+    expect(hashes).toContain(getHashByType(DELEGATOR_KEY, 'publicKey'));
+  });
+
   it('walks recursive args looking for accountLink entries in UNKNOWN action', () => {
     const hashes = getAccountHashesFromTxSignatureRequest(
       baseRequest({

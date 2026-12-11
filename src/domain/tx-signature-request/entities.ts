@@ -179,6 +179,17 @@ export interface ITxSignatureRequestAssociatedKeysAction
   readonly contractLink: Maybe<string>;
 }
 
+export interface IAuctionReservation {
+  /** `publicKey`: `delegator` is a public key hex; `purse`: a 32-byte purse address hex. */
+  readonly delegatorKind: 'publicKey' | 'purse';
+  readonly delegator: string;
+  readonly delegatorAccountInfo: Maybe<IAccountInfo>;
+  readonly validator: string;
+  readonly validatorAccountInfo: Maybe<IAccountInfo>;
+  /** Delegation rate in percent for `add_reservations`; null for `cancel_reservations`. */
+  readonly delegationRate: Maybe<number>;
+}
+
 export interface ITxSignatureRequestAuctionAction
   extends
     ITxSignatureRequestAction,
@@ -203,17 +214,37 @@ export interface ITxSignatureRequestAuctionAction
   readonly contractPackageHash: Maybe<string>;
   readonly contractHash: Maybe<string>;
   readonly contractLink: Maybe<string>;
+  /** Arguments the card does not show elsewhere, keyed by argument name. */
+  readonly args: Record<string, ITxSignatureRequestArg>;
+  /** Reservations of `add_reservations` / `cancel_reservations` in call order; otherwise null. */
+  readonly reservations: Maybe<IAuctionReservation[]>;
 }
 
 export interface ITxSignatureRequestUnknownContractAction extends ITxSignatureRequestAction {
   readonly type: 'UNKNOWN';
+  /** `named key: <name>` when `namedKey` is set. */
   readonly contractName: string;
   readonly contractPackageHash: Maybe<string>;
   readonly contractHash: Maybe<string>;
   readonly contractLink: Maybe<string>;
+  /** The native entry point's name for a native transaction, otherwise the contract's entry point; see `nativeEntryPoint`. */
   readonly entryPoint: string;
+  /** Native entry point name (`Burn`, `Delegate`, …) when the transaction is native; null for a contract call, whatever its entry point is named. */
+  readonly nativeEntryPoint: Maybe<string>;
   readonly iconUrl: Maybe<string>;
   readonly args: Record<string, ITxSignatureRequestArg>;
+  /** Name of the signer's named key the call targets (`byName` / `byPackageName`); otherwise null. */
+  readonly namedKey: Maybe<string>;
+  /** Native `Burn` with exactly `amount` (U512) and an optional `source` (URef); otherwise null. `args` still lists every argument. */
+  readonly burn: Maybe<ITxSignatureRequestBurn>;
+}
+
+export interface ITxSignatureRequestBurn extends Pick<
+  INativeCsprDeploy,
+  'decimals' | 'symbol' | 'amount' | 'decimalAmount' | 'formattedDecimalAmount' | 'fiatAmount'
+> {
+  /** Purse the motes are burned from, as the transaction carries it; null means the initiator's main purse. */
+  readonly sourcePurse: Maybe<string>;
 }
 
 export interface ITxSignatureRequestArg {

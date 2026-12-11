@@ -155,12 +155,20 @@ export function getTxSignatureRequestAction(
     case TransactionEntryPointEnum.ChangeBidPublicKey:
     case TransactionEntryPointEnum.AddReservations:
     case TransactionEntryPointEnum.CancelReservations:
-      return getTxSignatureRequestAuctionAction(
-        tx,
-        accountInfoMap,
-        csprFiatRate,
-        senderPublicKeyHex,
-        contractPackage,
+      return (
+        getTxSignatureRequestAuctionAction(
+          tx,
+          accountInfoMap,
+          csprFiatRate,
+          senderPublicKeyHex,
+          contractPackage,
+        ) ??
+        getTxSignatureRequestUnknownContractAction(
+          tx,
+          accountInfoMap,
+          contractPackage,
+          csprFiatRate,
+        )
       );
 
     case TransactionEntryPointEnum.Call: {
@@ -178,12 +186,20 @@ export function getTxSignatureRequestAction(
 
     case TransactionEntryPointEnum.Custom: {
       if (network && isContractSpecificContractCall(tx, AuctionManagerContractInfo[network])) {
-        return getTxSignatureRequestAuctionAction(
-          tx,
-          accountInfoMap,
-          csprFiatRate,
-          senderPublicKeyHex,
-          contractPackage,
+        return (
+          getTxSignatureRequestAuctionAction(
+            tx,
+            accountInfoMap,
+            csprFiatRate,
+            senderPublicKeyHex,
+            contractPackage,
+          ) ??
+          getTxSignatureRequestUnknownContractAction(
+            tx,
+            accountInfoMap,
+            contractPackage,
+            csprFiatRate,
+          )
         );
       } else if (
         network &&
@@ -219,10 +235,20 @@ export function getTxSignatureRequestAction(
         }
       }
 
-      return getTxSignatureRequestUnknownContractAction(tx, accountInfoMap, contractPackage);
+      return getTxSignatureRequestUnknownContractAction(
+        tx,
+        accountInfoMap,
+        contractPackage,
+        csprFiatRate,
+      );
     }
     default:
-      return getTxSignatureRequestUnknownContractAction(tx, accountInfoMap, contractPackage);
+      return getTxSignatureRequestUnknownContractAction(
+        tx,
+        accountInfoMap,
+        contractPackage,
+        csprFiatRate,
+      );
   }
 }
 
@@ -283,11 +309,11 @@ function isContractSpecificContractCall(tx: Transaction, contractInfo: IContract
   }
 
   const storedTargetId = tx.target.stored?.id;
+  const contractHash = storedTargetId?.byHash?.toHex();
+  const contractPackageHash = storedTargetId?.byPackageHash?.addr?.toHex();
 
   return (
-    storedTargetId?.byHash?.toHex() === contractInfo.contractHash ||
-    storedTargetId?.byPackageHash?.addr?.toHex() === contractInfo.contractPackageHash ||
-    storedTargetId?.byName === contractInfo.contactName ||
-    storedTargetId?.byPackageName?.name === contractInfo.contractPackageName
+    (!!contractInfo.contractHash && contractHash === contractInfo.contractHash) ||
+    (!!contractInfo.contractPackageHash && contractPackageHash === contractInfo.contractPackageHash)
   );
 }
