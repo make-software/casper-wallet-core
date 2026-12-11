@@ -4,6 +4,24 @@ All notable changes to **CasperWalletCore** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] — Payment display: pricing modes and custom payment
+
+### Added
+
+- `ITxSignatureRequest` gains `payment`: a known CSPR amount (`kind: 'amount'`, with its gas
+  price tolerance), Fixed pricing (`kind: 'fixed'`, gas price tolerance and additional
+  computation factor, no amount), Prepaid pricing (`kind: 'prepaid'`, receipt hash) or an unknown
+  amount (`kind: 'unknown'`; `reason: 'customPayment'` for a Deploy with payment code,
+  `'unreadableAmount'` otherwise). Render the fee from `payment.kind`.
+
+### Changed
+
+- Without a known amount, `formattedPaymentAmount` is `'N/A'` (it was `'0'`) and
+  `fiatPaymentAmount` is `''`. A Fixed or Prepaid request with a fiat rate no longer throws.
+- A Deploy with custom payment (payment code or a stored-contract payment) has no known amount,
+  even with an `amount` argument. A Deploy's standard payment is read exactly from its `amount`
+  argument, also above 2^53 motes; a missing or non-U512 `amount` is unknown, not `0`.
+
 ## [Unreleased] — Native and system-contract actions: auction arguments, reservations, Burn, hash-only classification
 
 **Release with the app update.** Reservation lists, the native Burn amount, the named key a call

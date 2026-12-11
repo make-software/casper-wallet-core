@@ -14,11 +14,22 @@ import {
   CLTypeUInt8,
   ContractCallBuilder,
   Conversions,
+  Deploy,
+  DeployHeader,
+  ExecutableDeployItem,
+  FixedMode,
+  Hash,
   Key,
   KeyAlgorithm,
+  NativeTransferBuilder,
+  PrepaidMode,
+  PricingMode,
   PrivateKey,
+  PublicKey,
   SessionBuilder,
   Transaction,
+  TransactionV1,
+  TransactionV1Payload,
 } from 'casper-js-sdk';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -623,5 +634,104 @@ describe('getTxSignatureRequestAction — CEP-18 amount type', () => {
     const action = actionFor();
 
     expect(isTxSignatureRequestCep18Action(action) && action.amount).toBe('0');
+  });
+});
+
+describe('TxSignatureRequestDto — payment', () => {
+  const PAYER = PublicKey.fromHex('01' + '11'.repeat(32));
+
+  const v1With = (pricingMode: PricingMode): Transaction => {
+    const base = new NativeTransferBuilder()
+      .from(PAYER)
+      .target(PAYER)
+      .amount('2500000000')
+      .chainName('casper-test')
+      .payment(1)
+      .build();
+    const payload = TransactionV1Payload.build({
+      initiatorAddr: base.initiatorAddr,
+      args: base.args,
+      ttl: base.ttl,
+      entryPoint: base.entryPoint,
+      pricingMode,
+      timestamp: base.timestamp,
+      transactionTarget: base.target,
+      scheduling: base.scheduling,
+      chainName: 'casper-test',
+    });
+
+    return Transaction.fromTransactionV1(TransactionV1.makeTransactionV1(payload));
+  };
+
+  const fixedPricing = () => {
+    const mode = new FixedMode();
+    mode.gasPriceTolerance = 3;
+    mode.additionalComputationFactor = 0;
+    const pricingMode = new PricingMode();
+    pricingMode.fixed = mode;
+    return pricingMode;
+  };
+
+  const prepaidPricing = () => {
+    const mode = new PrepaidMode();
+    mode.receipt = Hash.fromHex('ab'.repeat(32));
+    const pricingMode = new PricingMode();
+    pricingMode.prepaid = mode;
+    return pricingMode;
+  };
+
+  const NO_AMOUNT = { paymentAmount: 'N/A', formattedPaymentAmount: 'N/A', fiatPaymentAmount: '' };
+
+  it('shows a PaymentLimited amount with its fiat value', () => {
+    const dto = baseDto('cspr-native-transfer');
+
+    expect(dto.payment.kind).toBe('amount');
+    expect(dto).toMatchObject({
+      paymentAmount: '100000000',
+      formattedPaymentAmount: '0.1',
+      fiatPaymentAmount: getCsprFiatAmount('100000000', '0.05'),
+    });
+  });
+
+  it('shows a legacy Deploy standard payment', () => {
+    const dto = baseDto('legacy-cspr-transfer-deploy');
+
+    expect(dto.payment.kind).toBe('amount');
+    expect(dto).toMatchObject({ paymentAmount: '100000000', formattedPaymentAmount: '0.1' });
+  });
+
+  it.each(['0.05', '0'])('shows Fixed pricing as N/A, never 0 (rate %s)', rate => {
+    const dto = baseDto('cspr-native-transfer', { tx: v1With(fixedPricing()), csprFiatRate: rate });
+
+    expect(dto.payment).toEqual({
+      kind: 'fixed',
+      gasPriceTolerance: 3,
+      additionalComputationFactor: 0,
+    });
+    expect(dto).toMatchObject(NO_AMOUNT);
+  });
+
+  it('shows Prepaid pricing as N/A', () => {
+    const dto = baseDto('cspr-native-transfer', { tx: v1With(prepaidPricing()) });
+
+    expect(dto.payment.kind).toBe('prepaid');
+    expect(dto).toMatchObject(NO_AMOUNT);
+  });
+
+  it('shows a Deploy with custom payment and no amount argument as unknown, never 0', () => {
+    const header = DeployHeader.default();
+    header.account = PAYER;
+    header.chainName = 'casper-test';
+    const wasm = new Uint8Array([0, 97, 115, 109]);
+    const deploy = Deploy.makeDeploy(
+      header,
+      ExecutableDeployItem.newModuleBytes(wasm, Args.fromMap({})),
+      ExecutableDeployItem.newModuleBytes(wasm, Args.fromMap({})),
+    );
+
+    const dto = baseDto('cspr-native-transfer', { tx: Transaction.fromDeploy(deploy) });
+
+    expect(dto.payment).toEqual({ kind: 'unknown', reason: 'customPayment' });
+    expect(dto).toMatchObject(NO_AMOUNT);
   });
 });

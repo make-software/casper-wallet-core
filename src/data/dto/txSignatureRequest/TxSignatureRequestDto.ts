@@ -5,7 +5,6 @@ import {
   AssociatedKeysContractInfo,
   AuctionManagerContractInfo,
   CasperNetwork,
-  CSPR_COIN,
   CSPRMarketContractInfo,
   IAccountInfo,
   IContractInfo,
@@ -13,14 +12,14 @@ import {
   ISignaturesCollectedInfo,
   ITxSignatureRequest,
   ITxSignatureRequestActionUnion,
+  ITxSignatureRequestPayment,
   NftStandard,
 } from '../../../domain';
 import { Maybe } from '../../../typings';
-import { formatTokenBalance, isKeysEqual } from '../../../utils';
+import { isKeysEqual } from '../../../utils';
 import {
   deriveKeyType,
   getAccountInfoFromMap,
-  getCsprFiatAmount,
   getNftStandard,
   isCep18Action,
   isNftSignatureRequestAction,
@@ -37,6 +36,7 @@ import {
   getTxSignatureRequestWasmProxyAction,
 } from './actions';
 import { checkIsWasmProxyTx } from './common';
+import { getTxSignatureRequestPayment } from './payment';
 
 export interface TxSignatureRequestDtoProps {
   tx: Transaction;
@@ -84,9 +84,11 @@ export class TxSignatureRequestDto implements ITxSignatureRequest {
     this.senderKey = this.senderAccountInfo?.publicKey || senderKey;
     this.senderKeyType = this.senderAccountInfo?.publicKey ? 'publicKey' : senderKeyType;
 
-    this.paymentAmount = getTxPayment(tx);
-    this.formattedPaymentAmount = formatTokenBalance(this.paymentAmount, CSPR_COIN.decimals);
-    this.fiatPaymentAmount = getCsprFiatAmount(this.paymentAmount, csprFiatRate);
+    this.payment = getTxSignatureRequestPayment(tx, csprFiatRate);
+    this.paymentAmount = this.payment.kind === 'amount' ? this.payment.amount : 'N/A';
+    this.formattedPaymentAmount =
+      this.payment.kind === 'amount' ? this.payment.formattedDecimalAmount : 'N/A';
+    this.fiatPaymentAmount = this.payment.kind === 'amount' ? this.payment.fiatAmount : '';
 
     this.memo = getTxMemo(tx);
     this.signaturesCollected = getSignaturesCollected(tx, accountInfoMap, rpcAccountInfo);
@@ -123,6 +125,7 @@ export class TxSignatureRequestDto implements ITxSignatureRequest {
   readonly paymentAmount: string;
   readonly formattedPaymentAmount: string;
   readonly fiatPaymentAmount: string;
+  readonly payment: ITxSignatureRequestPayment;
 
   readonly signaturesCollected: ISignaturesCollectedInfo[];
 }
@@ -291,16 +294,6 @@ function getSignaturesCollected(
           isKeysEqual(k.accountHash.toHex(), pk.accountHash().toHex()),
         )?.weight ?? null,
     }));
-}
-
-function getTxPayment(tx: Transaction): string {
-  const limitedPaymentAmount = tx.pricingMode.paymentLimited?.paymentAmount;
-
-  if (limitedPaymentAmount) {
-    return limitedPaymentAmount.toString();
-  } else {
-    return 'N/A';
-  }
 }
 
 function isContractSpecificContractCall(tx: Transaction, contractInfo: IContractInfo): boolean {

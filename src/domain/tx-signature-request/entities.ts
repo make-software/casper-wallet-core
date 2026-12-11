@@ -31,6 +31,8 @@ export interface ITxSignatureRequest extends IEntity {
   readonly paymentAmount: string;
   readonly formattedPaymentAmount: string;
   readonly fiatPaymentAmount: string;
+  /** Payment as a known amount or a pricing mode. Without a known amount the three strings above are `'N/A'`, `'N/A'`, `''`. */
+  readonly payment: ITxSignatureRequestPayment;
 
   // PK
   readonly signaturesCollected: ISignaturesCollectedInfo[];
