@@ -247,6 +247,46 @@ export interface ITxSignatureRequestBurn extends Pick<
   readonly sourcePurse: Maybe<string>;
 }
 
+/** Payment of a signing request: a known CSPR amount, or the pricing mode when the transaction fixes no amount. */
+export type ITxSignatureRequestPayment =
+  | ITxSignatureRequestAmountPayment
+  | ITxSignatureRequestFixedPayment
+  | ITxSignatureRequestPrepaidPayment
+  | ITxSignatureRequestUnknownPayment;
+
+/** Payment limited to a known amount in motes. The amount is not multiplied by the gas price tolerance. */
+export interface ITxSignatureRequestAmountPayment extends Pick<
+  INativeCsprDeploy,
+  'decimals' | 'symbol' | 'amount' | 'decimalAmount' | 'formattedDecimalAmount' | 'fiatAmount'
+> {
+  readonly kind: 'amount';
+  /** Highest gas price the signer accepts; a Deploy's header `gas_price`. */
+  readonly gasPriceTolerance: number;
+}
+
+/** Fixed pricing: the network sets the cost from the transaction's lane; no amount is known in advance. */
+export interface ITxSignatureRequestFixedPayment {
+  readonly kind: 'fixed';
+  readonly gasPriceTolerance: number;
+  readonly additionalComputationFactor: number;
+}
+
+/** Prepaid pricing: paid in advance, identified by its receipt hash (hex). */
+export interface ITxSignatureRequestPrepaidPayment {
+  readonly kind: 'prepaid';
+  readonly receipt: string;
+}
+
+/**
+ * Payment whose amount cannot be known from the transaction.
+ * `customPayment`: a Deploy with payment code, which decides what it pays.
+ * `unreadableAmount`: a missing, mistyped or out-of-range amount, or no pricing mode.
+ */
+export interface ITxSignatureRequestUnknownPayment {
+  readonly kind: 'unknown';
+  readonly reason: 'customPayment' | 'unreadableAmount';
+}
+
 export interface ITxSignatureRequestArg {
   type: ITxSignatureRequestArgType;
   value: string | ITxSignatureRequestArg[] | Record<string, ITxSignatureRequestArg>;
