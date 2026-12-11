@@ -227,7 +227,10 @@ export interface ITxSignatureRequestUnknownContractAction extends ITxSignatureRe
   readonly contractPackageHash: Maybe<string>;
   readonly contractHash: Maybe<string>;
   readonly contractLink: Maybe<string>;
+  /** The native entry point's name for a native transaction, otherwise the contract's entry point; see `nativeEntryPoint`. */
   readonly entryPoint: string;
+  /** Native entry point name (`Burn`, `Delegate`, …) when the transaction is native; null for a contract call, whatever its entry point is named. */
+  readonly nativeEntryPoint: Maybe<string>;
   readonly iconUrl: Maybe<string>;
   readonly args: Record<string, ITxSignatureRequestArg>;
   /** Name of the signer's named key the call targets (`byName` / `byPackageName`); otherwise null. */

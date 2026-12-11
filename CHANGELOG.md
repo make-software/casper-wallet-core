@@ -19,7 +19,9 @@ arguments.
   `reservations` (each delegator with its validator and delegation rate for `add_reservations`
   and `cancel_reservations`; null otherwise).
 - `ITxSignatureRequestUnknownContractAction` gains `burn` (a native Burn's CSPR amount and source
-  purse; null otherwise) and `namedKey` (the named key a call targets by name; null otherwise).
+  purse; null otherwise), `namedKey` (the named key a call targets by name; null otherwise) and
+  `nativeEntryPoint` (the native entry point's name; null for a contract call). Tell a native
+  action from a contract entry point of the same name by `nativeEntryPoint`, not `entryPoint`.
 
 ### Changed
 

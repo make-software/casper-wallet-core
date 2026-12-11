@@ -18,16 +18,16 @@ export function getTxSignatureRequestUnknownContractAction(
   const namedKey =
     tx.target.stored?.id?.byName ?? tx.target.stored?.id?.byPackageName?.name ?? null;
   const contractInfo = getContractInfo(tx, contractPackage);
+  const nativeEntryPoint =
+    tx.entryPoint.type === TransactionEntryPointEnum.Custom ? null : tx.entryPoint.type;
 
   return {
     ...contractInfo,
     contractName: namedKey !== null ? `named key: ${namedKey}` : contractInfo.contractName,
     args: getTxSignatureRequestArgs(tx.args, accountInfoMap, tx.chainName),
     iconUrl: contractPackage?.iconUrl ?? null,
-    entryPoint:
-      tx.entryPoint.type === TransactionEntryPointEnum.Custom
-        ? (tx.entryPoint.customEntryPoint ?? '')
-        : tx.entryPoint.type,
+    entryPoint: nativeEntryPoint ?? tx.entryPoint.customEntryPoint ?? '',
+    nativeEntryPoint,
     namedKey,
     burn: getTxSignatureRequestBurn(tx, csprFiatRate),
     type: 'UNKNOWN',

@@ -244,6 +244,25 @@ describe('getTxSignatureRequestAuctionAction — per entry point', () => {
     expect(action.reservations?.[0].delegatorAccountInfo).toBe(info);
   });
 
+  it('attaches account info to the validator of every reservation row', () => {
+    const info = { name: 'Validator' } as unknown as IAccountInfo;
+    const accountInfoMap = { [VALIDATOR_A.accountHash().toHex()]: info };
+    const added = auctionOf(
+      native(EntryPoint.AddReservations, { reservations: twoReservations() }),
+      accountInfoMap,
+    );
+    const cancelled = auctionOf(
+      native(EntryPoint.CancelReservations, {
+        validator: pk(VALIDATOR_A),
+        delegators: anyListArg(listBytes([delegatorPurseBytes(PURSE)])),
+      }),
+      accountInfoMap,
+    );
+
+    expect(added.reservations?.map(row => row.validatorAccountInfo)).toEqual([info, info]);
+    expect(cancelled.reservations?.map(row => row.validatorAccountInfo)).toEqual([info]);
+  });
+
   it('names the entry point of a contract call to the auction by hash', () => {
     const action = auctionOf(auctionContractCall('delegate', delegateArgs()));
 
@@ -299,6 +318,35 @@ describe('getTxSignatureRequestAuctionAction — fallback to UNKNOWN', () => {
     );
 
     expect(argNames(action.args)).toEqual(['reservations']);
+  });
+
+  it('shows an empty reservations list as UNKNOWN', () => {
+    const action = unknownOf(
+      native(EntryPoint.AddReservations, { reservations: anyListArg(listBytes([])) }),
+    );
+
+    expect(argNames(action.args)).toEqual(['reservations']);
+  });
+
+  it('shows undecodable cancel_reservations delegators as UNKNOWN', () => {
+    const bytes = concatBytes(listBytes([delegatorPurseBytes(PURSE)]), Uint8Array.of(0));
+    const action = unknownOf(
+      native(EntryPoint.CancelReservations, {
+        validator: pk(VALIDATOR_A),
+        delegators: anyListArg(bytes),
+      }),
+    );
+
+    expect(argNames(action.args)).toEqual(['delegators', 'validator']);
+  });
+
+  it('shows cancel_reservations with an unknown delegator kind as UNKNOWN', () => {
+    unknownOf(
+      native(EntryPoint.CancelReservations, {
+        validator: pk(VALIDATOR_A),
+        delegators: anyListArg(listBytes([Uint8Array.of(2)])),
+      }),
+    );
   });
 
   it('shows reservations that are not List(Any) as UNKNOWN', () => {

@@ -60,6 +60,7 @@ describe('native Burn and the native fallback', () => {
     const action = unknownOf(burnTx());
 
     expect(action.entryPoint).toBe('Burn');
+    expect(action.nativeEntryPoint).toBe('Burn');
     expect(action.contractName).toBe('');
     expect(action.namedKey).toBeNull();
     expect(action.burn).toEqual({
@@ -133,6 +134,7 @@ describe('native Burn and the native fallback', () => {
     const action = unknownOf(tx);
 
     expect(action.entryPoint).toBe('FutureEntryPoint');
+    expect(action.nativeEntryPoint).toBe('FutureEntryPoint');
     expect(action.burn).toBeNull();
     expect(Object.keys(action.args)).toEqual(['validator']);
   });
@@ -149,6 +151,23 @@ describe('native Burn and the native fallback', () => {
     const action = unknownOf(tx);
 
     expect(action.entryPoint).toBe('transfer');
+    expect(action.nativeEntryPoint).toBeNull();
+    expect(action.burn).toBeNull();
+  });
+
+  it('builds no burn model for a contract entry point named Burn', () => {
+    const tx = new ContractCallBuilder()
+      .from(SENDER)
+      .byHash('cd'.repeat(32))
+      .entryPoint('Burn')
+      .runtimeArgs(Args.fromMap({ amount: CLValue.newCLUInt512(MOTES) }))
+      .payment(2_500_000_000)
+      .chainName('casper-test')
+      .build();
+    const action = unknownOf(tx);
+
+    expect(action.entryPoint).toBe('Burn');
+    expect(action.nativeEntryPoint).toBeNull();
     expect(action.burn).toBeNull();
   });
 });
