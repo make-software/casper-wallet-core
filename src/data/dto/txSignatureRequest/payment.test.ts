@@ -150,10 +150,11 @@ describe('getTxSignatureRequestPayment — TransactionV1', () => {
     expect(payment.kind === 'amount' && payment.fiatAmount).toBe('');
   });
 
-  it('keeps a PaymentLimited amount when standard_payment is false', () => {
-    const payment = getTxSignatureRequestPayment(v1With(limited(3_000_000_000, 1, false)), '0');
-
-    expect(payment.kind === 'amount' && payment.amount).toBe('3000000000');
+  it('shows a PaymentLimited transaction with standard_payment false as custom payment', () => {
+    expect(getTxSignatureRequestPayment(v1With(limited(3_000_000_000, 1, false)), '0')).toEqual({
+      kind: 'unknown',
+      reason: 'customPayment',
+    });
   });
 
   it('shows an amount above the safe integer range as unknown', () => {
@@ -207,6 +208,22 @@ describe('getTxSignatureRequestPayment — native transfer', () => {
       amount: '100000000',
       gasPriceTolerance: 3,
       maxAmount: '300000000',
+    });
+  });
+
+  it('shows a TransactionV1 native transfer with standard_payment false as custom payment', () => {
+    const tx = new NativeTransferBuilder()
+      .from(SENDER)
+      .target(SENDER)
+      .amount('2500000000')
+      .chainName('casper-test')
+      .payment(100_000_000, 1)
+      .build();
+    tx.pricingMode.paymentLimited!.standardPayment = false;
+
+    expect(getTxSignatureRequestPayment(tx, '0')).toEqual({
+      kind: 'unknown',
+      reason: 'customPayment',
     });
   });
 

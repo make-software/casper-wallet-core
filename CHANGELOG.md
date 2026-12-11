@@ -25,11 +25,15 @@ unknown payments, so an app that appends ` CSPR` to it shows "N/A CSPR". Render 
 
 - Without a known amount, `formattedPaymentAmount` is `'N/A'` (it was `'0'`) and
   `fiatPaymentAmount` is `''`. A Fixed or Prepaid request with a fiat rate no longer throws.
-- A Deploy with custom payment (payment code or a stored-contract payment) has no known amount,
-  even with an `amount` argument. A Deploy's standard payment is read exactly from its `amount`
-  argument, also above 2^53 motes; a missing or non-U512 `amount` is unknown, not `0`.
-- A native CSPR transfer's payment is the network transfer cost (`NATIVE_TRANSFER_GAS_LIMIT`,
-  0.1 CSPR at gas price 1), not the payment it states: the node charges that cost instead.
+- A Deploy with custom payment (payment code or a stored-contract payment) and a TransactionV1
+  with `standard_payment: false`, native transfers included, have no known amount
+  (`reason: 'customPayment'`), even with an `amount` argument: the node charges what the payment
+  code deposits. A TransactionV1 with `standard_payment: false` showed its `payment_amount`.
+- A Deploy's standard payment is read exactly from its `amount` argument, also above 2^53 motes;
+  a missing or non-U512 `amount` is unknown, not `0`.
+- A native CSPR transfer with standard payment is charged the network transfer cost
+  (`NATIVE_TRANSFER_GAS_LIMIT`, 0.1 CSPR at gas price 1), not the payment it states: the node
+  charges that cost instead.
 - A TransactionV1 PaymentLimited amount of `0` is a known `'0'` (it was `'N/A'`).
 - A pricing mode with more than one variant set (for example PaymentLimited and Fixed) is
   unknown (`reason: 'unreadableAmount'`); it showed the PaymentLimited amount, or `'N/A'` when that

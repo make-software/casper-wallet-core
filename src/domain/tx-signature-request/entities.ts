@@ -289,7 +289,8 @@ export interface ITxSignatureRequestPrepaidPayment {
 
 /**
  * Payment whose amount cannot be known from the transaction.
- * `customPayment`: a Deploy with payment code, which decides what it pays.
+ * `customPayment`: a Deploy with payment code, or a TransactionV1 with `standard_payment: false`;
+ * the payment code decides what it pays.
  * `unreadableAmount`: a missing, mistyped or out-of-range amount, or no single pricing mode.
  */
 export interface ITxSignatureRequestUnknownPayment {

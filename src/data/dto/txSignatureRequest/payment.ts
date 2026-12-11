@@ -8,8 +8,9 @@ import { isUnambiguousDeploy } from './common';
 const UNREADABLE: ITxSignatureRequestPayment = { kind: 'unknown', reason: 'unreadableAmount' };
 
 /**
- * Payment of `tx`; never throws. A Deploy's amount is read exactly from its payment `amount`
- * argument; a native transfer's is the network transfer cost, whatever payment it states.
+ * Payment of `tx`; never throws. Without standard payment it is unknown (`customPayment`). A
+ * Deploy's amount is read exactly from its payment `amount` argument; a native transfer's is the
+ * network transfer cost, whatever payment it states.
  */
 export function getTxSignatureRequestPayment(
   tx: Transaction,
@@ -43,7 +44,7 @@ export function getTxSignatureRequestPayment(
     return UNREADABLE;
   }
 
-  if (deploy && !paymentLimited.standardPayment) {
+  if (!paymentLimited.standardPayment) {
     return { kind: 'unknown', reason: 'customPayment' };
   }
 
