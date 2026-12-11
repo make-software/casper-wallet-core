@@ -283,11 +283,11 @@ function isContractSpecificContractCall(tx: Transaction, contractInfo: IContract
   }
 
   const storedTargetId = tx.target.stored?.id;
+  const contractHash = storedTargetId?.byHash?.toHex();
+  const contractPackageHash = storedTargetId?.byPackageHash?.addr?.toHex();
 
   return (
-    storedTargetId?.byHash?.toHex() === contractInfo.contractHash ||
-    storedTargetId?.byPackageHash?.addr?.toHex() === contractInfo.contractPackageHash ||
-    storedTargetId?.byName === contractInfo.contactName ||
-    storedTargetId?.byPackageName?.name === contractInfo.contractPackageName
+    (!!contractInfo.contractHash && contractHash === contractInfo.contractHash) ||
+    (!!contractInfo.contractPackageHash && contractPackageHash === contractInfo.contractPackageHash)
   );
 }

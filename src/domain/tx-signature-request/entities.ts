@@ -207,6 +207,7 @@ export interface ITxSignatureRequestAuctionAction
 
 export interface ITxSignatureRequestUnknownContractAction extends ITxSignatureRequestAction {
   readonly type: 'UNKNOWN';
+  /** `named key: <name>` when `namedKey` is set. */
   readonly contractName: string;
   readonly contractPackageHash: Maybe<string>;
   readonly contractHash: Maybe<string>;
@@ -214,6 +215,8 @@ export interface ITxSignatureRequestUnknownContractAction extends ITxSignatureRe
   readonly entryPoint: string;
   readonly iconUrl: Maybe<string>;
   readonly args: Record<string, ITxSignatureRequestArg>;
+  /** Name of the signer's named key the call targets (`byName` / `byPackageName`); otherwise null. */
+  readonly namedKey: Maybe<string>;
 }
 
 export interface ITxSignatureRequestArg {

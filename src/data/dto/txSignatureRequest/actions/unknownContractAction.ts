@@ -13,11 +13,17 @@ export function getTxSignatureRequestUnknownContractAction(
   accountInfoMap: Record<string, IAccountInfo> = {},
   contractPackage: Maybe<IContractPackage>,
 ): ITxSignatureRequestUnknownContractAction {
+  const namedKey =
+    tx.target.stored?.id?.byName ?? tx.target.stored?.id?.byPackageName?.name ?? null;
+  const contractInfo = getContractInfo(tx, contractPackage);
+
   return {
-    ...getContractInfo(tx, contractPackage),
+    ...contractInfo,
+    contractName: namedKey !== null ? `named key: ${namedKey}` : contractInfo.contractName,
     args: getTxSignatureRequestArgs(tx.args, accountInfoMap, tx.chainName),
     iconUrl: contractPackage?.iconUrl ?? null,
     entryPoint: tx.entryPoint.customEntryPoint ?? '',
+    namedKey,
     type: 'UNKNOWN',
   };
 }
