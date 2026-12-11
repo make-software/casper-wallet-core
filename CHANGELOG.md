@@ -22,7 +22,8 @@ the new fields below. An app that bumps core without rendering `proxyArgs` and
   arguments with the same name no longer appear in it.
 - A session is a proxy call only when the API's answer names the session's module hash. Any
   other answer, an empty one, or an error shows the request as plain WASM.
-- A proxy session whose `package_hash` and `contract_package_hash` differ, whose embedded
+- A proxy session whose target package arg is not a 32-byte `ByteArray`, whose `package_hash`
+  and `contract_package_hash` differ, whose embedded
   arguments do not re-serialise to their exact bytes or carry a URef at any depth, whose `args`
   is not a byte list, or whose `attached_value` is not U512 is shown as plain WASM.
 

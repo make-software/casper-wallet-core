@@ -1,4 +1,4 @@
-import { Args, CLValue, Transaction, TypeID } from 'casper-js-sdk';
+import { Args, CLTypeByteArray, CLValue, Transaction, TypeID } from 'casper-js-sdk';
 import { Maybe } from '../../../typings';
 import {
   getBlockExplorerContractPackageUrl,
@@ -128,9 +128,13 @@ const normalisePackageHash = (value: CLValue) =>
     .toLowerCase()
     .replace(/^(0x|hash-|package-|contract-package-)/, '');
 
+const isPackageHashBytes = (value: CLValue) =>
+  value.type instanceof CLTypeByteArray && value.type.size === 32;
+
 /**
  * The proxy's target package from `contract_package_hash` or `package_hash`.
- * Returns null when neither is present, or when both are present and differ.
+ * Returns null when neither is present, when both are present and differ, or when the one
+ * returned is not a 32-byte `ByteArray`.
  */
 export function getWasmProxyContractPackageHash(args: Args): Maybe<CLValue> {
   try {
@@ -145,7 +149,9 @@ export function getWasmProxyContractPackageHash(args: Args): Maybe<CLValue> {
       return null;
     }
 
-    return contractPackageHash ?? packageHash ?? null;
+    const target = contractPackageHash ?? packageHash;
+
+    return target && isPackageHashBytes(target) ? target : null;
   } catch {
     return null;
   }

@@ -268,6 +268,39 @@ describe('getWasmProxyContractPackageHash', () => {
     expect(hashOf({})).toBeNull();
   });
 
+  it.each([
+    ['an Any', () => CLValue.newCLAny(Conversions.decodeBase16(P))],
+    ['a String', () => CLValue.newCLString(P)],
+    ['a package Key', () => CLValue.newCLKey(Key.newKey(`package-${P}`))],
+    ['a 31-byte ByteArray', () => CLValue.newCLByteArray(Conversions.decodeBase16(P.slice(2)))],
+  ])('returns null when the only package arg is %s', (_, value) => {
+    expect(hashOf({ contract_package_hash: value() })).toBeNull();
+    expect(hashOf({ package_hash: value() })).toBeNull();
+  });
+
+  it('returns null when contract_package_hash is not a 32-byte ByteArray, even if package_hash is', () => {
+    expect(
+      hashOf({ contract_package_hash: CLValue.newCLString(P), package_hash: bytes(P) }),
+    ).toBeNull();
+  });
+
+  it('is not recognised as a proxy tx when the package arg is an Any', () => {
+    const tx = new SessionBuilder()
+      .wasm(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]))
+      .from(PrivateKey.generate(KeyAlgorithm.ED25519).publicKey)
+      .chainName('casper-test')
+      .payment(15_000_000_000)
+      .runtimeArgs(
+        Args.fromMap({
+          contract_package_hash: CLValue.newCLAny(Conversions.decodeBase16(P)),
+          entry_point: CLValue.newCLString('buy'),
+        }),
+      )
+      .build();
+
+    expect(checkIsWasmProxyTx(tx, true)).toBe(false);
+  });
+
   it('is not recognised as a proxy tx when the package hashes differ', () => {
     const tx = new SessionBuilder()
       .wasm(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]))
