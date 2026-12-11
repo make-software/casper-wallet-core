@@ -32,7 +32,12 @@ unknown payments, so an app that appends ` CSPR` to it shows "N/A CSPR". Render 
   0.1 CSPR at gas price 1), not the payment it states: the node charges that cost instead.
 - A TransactionV1 PaymentLimited amount of `0` is a known `'0'` (it was `'N/A'`).
 - A pricing mode with more than one variant set (for example PaymentLimited and Fixed) is
-  unknown (`reason: 'unreadableAmount'`); it was read as Fixed or Prepaid.
+  unknown (`reason: 'unreadableAmount'`); it showed the PaymentLimited amount, or `'N/A'` when that
+  was 0 or absent.
+- `prepareSignatureRequest` rejects with `InvalidTransactionJsonError` a Deploy whose session or
+  payment JSON sets more than one variant (for example `ModuleBytes` and `Transfer`). The SDK showed
+  it as the variant it reads first, which can differ from the one that is signed: a wasm Deploy
+  appeared as a native transfer with a 0.1 CSPR fee.
 
 ## [Unreleased] — Native and system-contract actions: auction arguments, reservations, Burn, hash-only classification
 

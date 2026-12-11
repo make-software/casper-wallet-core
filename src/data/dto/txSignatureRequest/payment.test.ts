@@ -8,6 +8,7 @@ import {
   ExecutableDeployItem,
   FixedMode,
   Hash,
+  NativeDelegateBuilder,
   NativeTransferBuilder,
   PaymentLimitedMode,
   PrepaidMode,
@@ -219,6 +220,54 @@ describe('getTxSignatureRequestPayment — native transfer', () => {
     );
 
     expect(payment).toMatchObject({ kind: 'amount', amount: '100000000', maxAmount: '200000000' });
+  });
+
+  it('keeps the stated payment of a native call that is not a transfer', () => {
+    const tx = new NativeDelegateBuilder()
+      .from(SENDER)
+      .validator(SENDER)
+      .amount('500000000000')
+      .chainName('casper-test')
+      .payment(2_500_000_000)
+      .build();
+
+    expect(getTxSignatureRequestPayment(tx, '0')).toMatchObject({
+      kind: 'amount',
+      amount: '2500000000',
+    });
+  });
+
+  it('shows a Deploy transfer with custom payment as unknown', () => {
+    const transfer = new ExecutableDeployItem();
+    transfer.transfer = TransferDeployItem.newTransfer('2500000000', SENDER, undefined, 1);
+    const payment = ExecutableDeployItem.newModuleBytes(
+      SESSION_WASM,
+      Args.fromMap({ amount: CLValue.newCLUInt512('7000000000') }),
+    );
+
+    expect(getTxSignatureRequestPayment(deployWith(payment, 1, transfer), '0')).toEqual({
+      kind: 'unknown',
+      reason: 'customPayment',
+    });
+  });
+
+  it('shows a Deploy whose session JSON adds a Transfer to signed wasm as unknown', () => {
+    const transfer = new ExecutableDeployItem();
+    transfer.transfer = TransferDeployItem.newTransfer('2500000000', SENDER, undefined, 1);
+    const wasmDeploy = deployWith(
+      ExecutableDeployItem.standardPayment('1000000000000'),
+    ).getDeploy()!;
+    const json = Deploy.toJSON(wasmDeploy) as { session: Record<string, unknown> };
+    json.session.Transfer = (
+      Deploy.toJSON(Deploy.makeDeploy(wasmDeploy.header, wasmDeploy.payment, transfer)) as {
+        session: Record<string, unknown>;
+      }
+    ).session.Transfer;
+
+    expect(getTxSignatureRequestPayment(Transaction.fromJSON(json), '0')).toEqual({
+      kind: 'unknown',
+      reason: 'unreadableAmount',
+    });
   });
 });
 

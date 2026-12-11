@@ -693,6 +693,23 @@ describe('TxSignatureRequestDto — payment', () => {
     });
   });
 
+  it('shows the bare amount, not the maximum, when the gas price tolerance is above 1', () => {
+    const tx = new ContractCallBuilder()
+      .byPackageHash('cc'.repeat(32))
+      .entryPoint('approve')
+      .from(PAYER)
+      .chainName('casper-test')
+      .payment(2_500_000_000, 2)
+      .runtimeArgs(Args.fromMap({}))
+      .build();
+
+    expect(baseDto('cspr-native-transfer', { tx })).toMatchObject({
+      paymentAmount: '2500000000',
+      formattedPaymentAmount: '2.5',
+      fiatPaymentAmount: getCsprFiatAmount('2500000000', '0.05'),
+    });
+  });
+
   it('shows a legacy Deploy standard payment', () => {
     const dto = baseDto('legacy-cspr-transfer-deploy');
 

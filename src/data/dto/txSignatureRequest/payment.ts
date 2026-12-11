@@ -3,6 +3,7 @@ import { Transaction, TransactionEntryPointEnum, TypeID } from 'casper-js-sdk';
 import { CSPR_COIN, ITxSignatureRequestPayment, NATIVE_TRANSFER_GAS_LIMIT } from '../../../domain';
 import { formatTokenBalance, getDecimalTokenBalance } from '../../../utils';
 import { getCsprFiatAmount } from '../common';
+import { isUnambiguousDeploy } from './common';
 
 const UNREADABLE: ITxSignatureRequestPayment = { kind: 'unknown', reason: 'unreadableAmount' };
 
@@ -37,6 +38,10 @@ export function getTxSignatureRequestPayment(
   }
 
   const deploy = tx.getDeploy();
+
+  if (deploy && !isUnambiguousDeploy(deploy)) {
+    return UNREADABLE;
+  }
 
   if (deploy && !paymentLimited.standardPayment) {
     return { kind: 'unknown', reason: 'customPayment' };

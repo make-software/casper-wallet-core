@@ -1,4 +1,12 @@
-import { Args, CLTypeByteArray, CLValue, Transaction, TypeID } from 'casper-js-sdk';
+import {
+  Args,
+  CLTypeByteArray,
+  CLValue,
+  Deploy,
+  ExecutableDeployItem,
+  Transaction,
+  TypeID,
+} from 'casper-js-sdk';
 import { Maybe } from '../../../typings';
 import {
   getBlockExplorerContractPackageUrl,
@@ -274,4 +282,25 @@ function findAccountLinksOnArgs(argsMap: Record<string, ITxSignatureRequestArg>)
     accountKey: hash,
     keyType: isPublicKeyHash(hash) ? 'publicKey' : 'accountHash',
   }));
+}
+
+/**
+ * Whether the Deploy's session and payment each set exactly one variant. The SDK reads a
+ * multi-variant item's JSON differently from the bytes it hashes, so such a Deploy cannot be shown.
+ */
+export function isUnambiguousDeploy(deploy: Deploy): boolean {
+  return hasOneVariant(deploy.session) && hasOneVariant(deploy.payment);
+}
+
+function hasOneVariant(item: ExecutableDeployItem): boolean {
+  const variants = [
+    item.moduleBytes,
+    item.storedContractByHash,
+    item.storedContractByName,
+    item.storedVersionedContractByHash,
+    item.storedVersionedContractByName,
+    item.transfer,
+  ];
+
+  return variants.filter(Boolean).length === 1;
 }
