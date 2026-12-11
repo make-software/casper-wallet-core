@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased] — Payment display: pricing modes and custom payment
 
+**Release with the app update.** `formattedPaymentAmount` is now `'N/A'` for Fixed, Prepaid and
+unknown payments, so an app that appends ` CSPR` to it shows "N/A CSPR". Render the fee from
+`payment.kind`, and show the most the signer authorises from `payment.maxAmount` fields.
+
 ### Added
 
 - `ITxSignatureRequest` gains `payment`: a known CSPR amount (`kind: 'amount'`, with its gas
@@ -13,6 +17,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   computation factor, no amount), Prepaid pricing (`kind: 'prepaid'`, receipt hash) or an unknown
   amount (`kind: 'unknown'`; `reason: 'customPayment'` for a Deploy with payment code,
   `'unreadableAmount'` otherwise). Render the fee from `payment.kind`.
+- The `amount` payment gains `maxAmount`, `maxDecimalAmount`, `formattedMaxDecimalAmount` and
+  `maxFiatAmount`: `amount × gasPriceTolerance`. The amount is a gas limit charged at the era gas
+  price, which can rise up to the tolerance, so this is the most the signature authorises.
 
 ### Changed
 
@@ -21,6 +28,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A Deploy with custom payment (payment code or a stored-contract payment) has no known amount,
   even with an `amount` argument. A Deploy's standard payment is read exactly from its `amount`
   argument, also above 2^53 motes; a missing or non-U512 `amount` is unknown, not `0`.
+- A native CSPR transfer's payment is the network transfer cost (`NATIVE_TRANSFER_GAS_LIMIT`,
+  0.1 CSPR at gas price 1), not the payment it states: the node charges that cost instead.
+- A TransactionV1 PaymentLimited amount of `0` is a known `'0'` (it was `'N/A'`).
+- A pricing mode with more than one variant set (for example PaymentLimited and Fixed) is
+  unknown (`reason: 'unreadableAmount'`); it was read as Fixed or Prepaid.
 
 ## [Unreleased] — Native and system-contract actions: auction arguments, reservations, Burn, hash-only classification
 

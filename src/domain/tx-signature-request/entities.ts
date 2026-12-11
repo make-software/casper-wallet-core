@@ -256,7 +256,11 @@ export type ITxSignatureRequestPayment =
   | ITxSignatureRequestPrepaidPayment
   | ITxSignatureRequestUnknownPayment;
 
-/** Payment limited to a known amount in motes. The amount is not multiplied by the gas price tolerance. */
+/**
+ * Payment limited to a known amount: the gas limit, charged in motes at the era gas price.
+ * `amount` is that limit as motes at gas price 1; the `max*` fields are `amount × gasPriceTolerance`,
+ * the most the signature authorises.
+ */
 export interface ITxSignatureRequestAmountPayment extends Pick<
   INativeCsprDeploy,
   'decimals' | 'symbol' | 'amount' | 'decimalAmount' | 'formattedDecimalAmount' | 'fiatAmount'
@@ -264,6 +268,10 @@ export interface ITxSignatureRequestAmountPayment extends Pick<
   readonly kind: 'amount';
   /** Highest gas price the signer accepts; a Deploy's header `gas_price`. */
   readonly gasPriceTolerance: number;
+  readonly maxAmount: string;
+  readonly maxDecimalAmount: string;
+  readonly formattedMaxDecimalAmount: string;
+  readonly maxFiatAmount: string;
 }
 
 /** Fixed pricing: the network sets the cost from the transaction's lane; no amount is known in advance. */
@@ -282,7 +290,7 @@ export interface ITxSignatureRequestPrepaidPayment {
 /**
  * Payment whose amount cannot be known from the transaction.
  * `customPayment`: a Deploy with payment code, which decides what it pays.
- * `unreadableAmount`: a missing, mistyped or out-of-range amount, or no pricing mode.
+ * `unreadableAmount`: a missing, mistyped or out-of-range amount, or no single pricing mode.
  */
 export interface ITxSignatureRequestUnknownPayment {
   readonly kind: 'unknown';

@@ -1,6 +1,7 @@
 import {
   Args,
   CLValue,
+  ContractCallBuilder,
   ContractHash,
   Deploy,
   DeployHeader,
@@ -16,6 +17,7 @@ import {
   Transaction,
   TransactionV1,
   TransactionV1Payload,
+  TransferDeployItem,
 } from 'casper-js-sdk';
 
 import { getCsprFiatAmount } from '../common';
@@ -25,12 +27,13 @@ const SENDER = PublicKey.fromHex('01' + '11'.repeat(32));
 const SESSION_WASM = new Uint8Array([0, 97, 115, 109]);
 
 const v1With = (pricingMode: PricingMode): Transaction => {
-  const base = new NativeTransferBuilder()
+  const base = new ContractCallBuilder()
+    .byPackageHash('cc'.repeat(32))
+    .entryPoint('approve')
     .from(SENDER)
-    .target(SENDER)
-    .amount('2500000000')
     .chainName('casper-test')
     .payment(1)
+    .runtimeArgs(Args.fromMap({}))
     .build();
   const payload = TransactionV1Payload.build({
     initiatorAddr: base.initiatorAddr,
@@ -74,25 +77,22 @@ const prepaid = (receiptHex: string) => {
   return pricingMode;
 };
 
-const deployWith = (payment: ExecutableDeployItem, gasPrice = 1): Transaction => {
+const deployWith = (
+  payment: ExecutableDeployItem,
+  gasPrice = 1,
+  session = ExecutableDeployItem.newModuleBytes(SESSION_WASM, Args.fromMap({})),
+): Transaction => {
   const header = DeployHeader.default();
   header.account = SENDER;
   header.chainName = 'casper-test';
   header.gasPrice = gasPrice;
-  const session = ExecutableDeployItem.newModuleBytes(SESSION_WASM, Args.fromMap({}));
 
   return Transaction.fromDeploy(Deploy.makeDeploy(header, payment, session));
 };
 
 describe('getTxSignatureRequestPayment — TransactionV1', () => {
   it('reads a PaymentLimited amount with its fiat value and gas price tolerance', () => {
-    const tx = new NativeTransferBuilder()
-      .from(SENDER)
-      .target(SENDER)
-      .amount('2500000000')
-      .chainName('casper-test')
-      .payment(2_500_000_000, 2)
-      .build();
+    const tx = v1With(limited(2_500_000_000, 2, true));
 
     expect(getTxSignatureRequestPayment(tx, '0.05')).toEqual({
       kind: 'amount',
@@ -103,6 +103,40 @@ describe('getTxSignatureRequestPayment — TransactionV1', () => {
       decimals: 9,
       symbol: 'CSPR',
       gasPriceTolerance: 2,
+      maxAmount: '5000000000',
+      maxDecimalAmount: '5',
+      formattedMaxDecimalAmount: '5',
+      maxFiatAmount: getCsprFiatAmount('5000000000', '0.05'),
+    });
+  });
+
+  it('shows a PaymentLimited amount of 0 as a known 0', () => {
+    expect(getTxSignatureRequestPayment(v1With(limited(0, 1, true)), '0.05')).toMatchObject({
+      kind: 'amount',
+      amount: '0',
+      formattedDecimalAmount: '0',
+      fiatAmount: getCsprFiatAmount('0', '0.05'),
+      maxAmount: '0',
+    });
+  });
+
+  it.each([
+    ['Fixed', { Fixed: { gas_price_tolerance: 1, additional_computation_factor: 0 } }],
+    ['Prepaid', { Prepaid: { receipt: 'ab'.repeat(32) } }],
+  ])('shows a pricing mode with PaymentLimited and %s set as unknown', (_, extraVariant) => {
+    const json = new NativeTransferBuilder()
+      .from(SENDER)
+      .target(SENDER)
+      .amount('2500000000')
+      .chainName('casper-test')
+      .payment(500_000_000_000_000, 1)
+      .build()
+      .toJSON() as { payload: { pricing_mode: Record<string, unknown> } };
+    Object.assign(json.payload.pricing_mode, extraVariant);
+
+    expect(getTxSignatureRequestPayment(Transaction.fromJSON(json), '0.05')).toEqual({
+      kind: 'unknown',
+      reason: 'unreadableAmount',
     });
   });
 
@@ -157,6 +191,37 @@ describe('getTxSignatureRequestPayment — TransactionV1', () => {
   });
 });
 
+describe('getTxSignatureRequestPayment — native transfer', () => {
+  it('charges a TransactionV1 native transfer the network transfer cost, not its stated payment', () => {
+    const tx = new NativeTransferBuilder()
+      .from(SENDER)
+      .target(SENDER)
+      .amount('2500000000')
+      .chainName('casper-test')
+      .payment(1, 3)
+      .build();
+
+    expect(getTxSignatureRequestPayment(tx, '0')).toMatchObject({
+      kind: 'amount',
+      amount: '100000000',
+      gasPriceTolerance: 3,
+      maxAmount: '300000000',
+    });
+  });
+
+  it('charges a Deploy transfer the network transfer cost, not its payment amount', () => {
+    const transfer = new ExecutableDeployItem();
+    transfer.transfer = TransferDeployItem.newTransfer('2500000000', SENDER, undefined, 1);
+
+    const payment = getTxSignatureRequestPayment(
+      deployWith(ExecutableDeployItem.standardPayment('7'), 2, transfer),
+      '0',
+    );
+
+    expect(payment).toMatchObject({ kind: 'amount', amount: '100000000', maxAmount: '200000000' });
+  });
+});
+
 describe('getTxSignatureRequestPayment — Deploy', () => {
   it('reads a standard payment amount and the header gas price', () => {
     const payment = getTxSignatureRequestPayment(
@@ -164,16 +229,25 @@ describe('getTxSignatureRequestPayment — Deploy', () => {
       '0',
     );
 
-    expect(payment).toMatchObject({ kind: 'amount', amount: '2500000000', gasPriceTolerance: 3 });
+    expect(payment).toMatchObject({
+      kind: 'amount',
+      amount: '2500000000',
+      gasPriceTolerance: 3,
+      maxAmount: '7500000000',
+      formattedMaxDecimalAmount: '7.5',
+    });
   });
 
   it('reads a standard payment amount above 2^53 exactly', () => {
     const payment = getTxSignatureRequestPayment(
-      deployWith(ExecutableDeployItem.standardPayment('123456789012345678901')),
+      deployWith(ExecutableDeployItem.standardPayment('123456789012345678901'), 2),
       '0',
     );
 
-    expect(payment.kind === 'amount' && payment.amount).toBe('123456789012345678901');
+    expect(payment).toMatchObject({
+      amount: '123456789012345678901',
+      maxAmount: '246913578024691357802',
+    });
   });
 
   it('shows an explicit standard payment of 0 as a known 0', () => {
