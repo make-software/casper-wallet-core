@@ -169,6 +169,30 @@ describe('TxSignatureRequestRepository', () => {
     });
   });
 
+  it.each([
+    ['legacy-cspr-transfer-deploy', '100000000'],
+    ['legacy-auction-delegate-deploy', '2500000000'],
+    ['legacy-cep18-transfer-deploy', '3000000000'],
+  ])('accepts the single-variant Deploy %s and reads its payment', async (fixture, amount) => {
+    const { repo, accountInfoRepository } = buildRepo();
+    jest.spyOn(accountInfoRepository, 'getAccountsInfo').mockResolvedValue({});
+    jest.spyOn(global, 'fetch').mockRejectedValue(new Error('offline'));
+    const transactionJson = JSON.parse(
+      fs.readFileSync(
+        path.resolve(__dirname, `../../../__fixtures__/transactions/${fixture}.json`),
+        'utf8',
+      ),
+    );
+
+    const request = await repo.prepareSignatureRequest({
+      transactionJson,
+      signingPublicKeyHex: WASM_PROXY_SIGNING_KEY,
+    });
+
+    expect(request.payment).toMatchObject({ kind: 'amount', amount });
+    expect(request.paymentAmount).toBe(amount);
+  });
+
   it('returns a known error type', () => {
     expect(new InvalidTransactionJsonError('test')).toBeInstanceOf(Error);
   });
