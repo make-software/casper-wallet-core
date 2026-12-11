@@ -219,10 +219,20 @@ export function getTxSignatureRequestAction(
         }
       }
 
-      return getTxSignatureRequestUnknownContractAction(tx, accountInfoMap, contractPackage);
+      return getTxSignatureRequestUnknownContractAction(
+        tx,
+        accountInfoMap,
+        contractPackage,
+        csprFiatRate,
+      );
     }
     default:
-      return getTxSignatureRequestUnknownContractAction(tx, accountInfoMap, contractPackage);
+      return getTxSignatureRequestUnknownContractAction(
+        tx,
+        accountInfoMap,
+        contractPackage,
+        csprFiatRate,
+      );
   }
 }
 

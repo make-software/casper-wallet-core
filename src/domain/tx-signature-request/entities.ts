@@ -217,6 +217,16 @@ export interface ITxSignatureRequestUnknownContractAction extends ITxSignatureRe
   readonly args: Record<string, ITxSignatureRequestArg>;
   /** Name of the signer's named key the call targets (`byName` / `byPackageName`); otherwise null. */
   readonly namedKey: Maybe<string>;
+  /** Native `Burn` with exactly `amount` (U512) and an optional `source` (URef); otherwise null. `args` still lists every argument. */
+  readonly burn: Maybe<ITxSignatureRequestBurn>;
+}
+
+export interface ITxSignatureRequestBurn extends Pick<
+  INativeCsprDeploy,
+  'decimals' | 'symbol' | 'amount' | 'decimalAmount' | 'formattedDecimalAmount' | 'fiatAmount'
+> {
+  /** Purse the motes are burned from, as the transaction carries it; null means the initiator's main purse. */
+  readonly sourcePurse: Maybe<string>;
 }
 
 export interface ITxSignatureRequestArg {
