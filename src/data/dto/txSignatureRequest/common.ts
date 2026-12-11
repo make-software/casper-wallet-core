@@ -202,18 +202,30 @@ export const getAccountHashesFromTxSignatureRequest = (
   }
 
   if (isTxSignatureRequestAuctionAction(signatureRequest.action)) {
+    const {
+      fromValidator,
+      fromValidatorKeyType,
+      toValidator,
+      toValidatorKeyType,
+      args,
+      reservations,
+    } = signatureRequest.action;
+
+    hashes.push(getHashByType(fromValidator, fromValidatorKeyType));
+    hashes.push(getHashByType(toValidator, toValidatorKeyType));
     hashes.push(
-      getHashByType(
-        signatureRequest.action.fromValidator,
-        signatureRequest.action.fromValidatorKeyType,
+      ...findAccountLinksOnArgs(args ?? {}).map(data =>
+        getHashByType(data.accountKey, data.keyType),
       ),
     );
-    hashes.push(
-      getHashByType(
-        signatureRequest.action.toValidator,
-        signatureRequest.action.toValidatorKeyType,
-      ),
-    );
+
+    for (const reservation of reservations ?? []) {
+      if (reservation.delegatorKind === 'publicKey') {
+        hashes.push(getHashByType(reservation.delegator, 'publicKey'));
+      }
+
+      hashes.push(getHashByType(reservation.validator, 'publicKey'));
+    }
   }
 
   if (isTxSignatureRequestCasperMarketAction(signatureRequest.action)) {

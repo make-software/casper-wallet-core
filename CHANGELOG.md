@@ -4,6 +4,39 @@ All notable changes to **CasperWalletCore** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] — Native and system-contract actions: auction arguments, reservations, Burn, hash-only classification
+
+**Release with the app update.** Reservation lists, the native Burn amount, the named key a call
+targets and the auction card's leftover arguments exist only in the new fields below. An app that
+bumps core without rendering `reservations` and `args` on the auction card, and `burn` and
+`namedKey` on the unknown-contract card, shows no reservation list and shows Burn as raw
+arguments.
+
+### Added
+
+- `ITxSignatureRequestAuctionAction` gains `args` (arguments the card does not show elsewhere,
+  such as `delegator`, `delegation_rate`, or an unexpected `new_validator` on `delegate`) and
+  `reservations` (each delegator with its validator and delegation rate for `add_reservations`
+  and `cancel_reservations`; null otherwise).
+- `ITxSignatureRequestUnknownContractAction` gains `burn` (a native Burn's CSPR amount and source
+  purse; null otherwise) and `namedKey` (the named key a call targets by name; null otherwise).
+
+### Changed
+
+- Auction, Associated Key Manager and CSPR.market calls are recognised only by contract hash or
+  package hash. A call that targets a contract by name or package name is an unknown contract
+  call whose `contractName` is `named key: <name>`.
+- Each auction entry point reads its own arguments. `delegate` shows `validator` even when a
+  `new_validator` argument is present. `add_bid` and `withdraw_bid` show `public_key` as
+  `toValidator`. `change_bid_public_key` shows the old key as `fromValidator` and the new key as
+  `toValidator`. `add_reservations` has `toValidator: null`; each reservation names its validator.
+- An auction call with a missing or mistyped argument, an unreadable reservation list, or an
+  entry point the auction card does not know is shown as an unknown contract call that lists
+  every argument.
+- An unknown-contract card for a native entry point (such as `Burn`) carries the entry point's
+  name in `entryPoint`; it was `''`. A contract call to the auction by hash shows its entry point
+  name; it was `Custom`.
+
 ## [Unreleased] — WASM proxy approval card: attached value, separate arguments, strict recognition
 
 **Release with the app update.** A proxy call's outer arguments and attached CSPR exist only in
