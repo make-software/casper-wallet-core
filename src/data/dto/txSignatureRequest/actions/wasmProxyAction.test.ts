@@ -187,7 +187,6 @@ describe('getTxSignatureRequestWasmProxyAction — embedded args', () => {
     ['a URef key', () => CLValue.newCLKey(Key.newKey(PURSE))],
     ['a URef in an option', () => CLValue.newCLOption(purse())],
     ['a URef in a list', () => CLValue.newCLList(CLTypeUref, [purse()])],
-    ['a URef as a map key', purseMapKey],
     ['a URef as a map value', purseMapValue],
     ['a URef in a 1-tuple', () => CLValue.newCLTuple1(purse())],
     ['a URef in a tuple', () => CLValue.newCLTuple2(CLValue.newCLString('a'), purse())],
@@ -204,6 +203,26 @@ describe('getTxSignatureRequestWasmProxyAction — embedded args', () => {
     const args = embeddedArgs({ cargo_purse: value() });
 
     expect(run(proxyArgs({ args, attached_value: CLValue.newCLUInt512('0') }))).toBeNull();
+  });
+
+  it('is not a proxy action when an embedded map keyed by a URef cannot be decoded', () => {
+    const args = embeddedArgs({ cargo_purse: purseMapKey() });
+
+    expect(run(proxyArgs({ args, attached_value: CLValue.newCLUInt512('0') }))).toBeNull();
+  });
+
+  it('is not a proxy action when a decoded embedded map is keyed by a URef', () => {
+    const decoded = Args.fromMap({ cargo_purse: purseMapKey() });
+    const fromBytes = jest.spyOn(Args, 'fromBytes').mockReturnValueOnce(decoded);
+
+    try {
+      const args = embedded(Conversions.encodeBase16(decoded.toBytes()));
+
+      expect(run(proxyArgs({ args, attached_value: CLValue.newCLUInt512('0') }))).toBeNull();
+      expect(fromBytes).toHaveBeenCalledTimes(1);
+    } finally {
+      fromBytes.mockRestore();
+    }
   });
 
   it('is not a proxy action when args is not a byte list', () => {

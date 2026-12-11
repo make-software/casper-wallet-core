@@ -181,6 +181,23 @@ describe('getAccountHashesFromTxSignatureRequest', () => {
 
     expect(hashes).toContain(getHashByType(ownerHash, 'accountHash'));
   });
+
+  it('includes account links from both the args and the proxyArgs of a WASM_PROXY action', () => {
+    const recipientHash = 'ee'.repeat(32);
+    const ownerHash = 'dd'.repeat(32);
+    const hashes = getAccountHashesFromTxSignatureRequest(
+      baseRequest({
+        action: {
+          type: 'WASM_PROXY',
+          args: { recipient: { type: 'accountLink', value: recipientHash } },
+          proxyArgs: { owner: { type: 'accountLink', value: ownerHash } },
+        } as never,
+      }),
+    );
+
+    expect(hashes).toContain(getHashByType(recipientHash, 'accountHash'));
+    expect(hashes).toContain(getHashByType(ownerHash, 'accountHash'));
+  });
 });
 
 describe('getContractInfo', () => {
