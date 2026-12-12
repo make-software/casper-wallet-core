@@ -19,8 +19,8 @@
  *
  * The package declares `"sideEffects": false`, so a bundler that tree-shakes will also drop the
  * unused halves when importing through this barrel or the package root — the deep paths are the
- * guarantee for builds that do not. `./dex-contract` and `./rpcClient` are exported nowhere: they
- * are internal to `src/data/repositories`.
+ * guarantee for builds that do not. `./dex-contract`, `./entry-point-type` and `./rpcClient` are
+ * exported nowhere: they are internal to `src/data/repositories`.
  */
 
 export * from './accountHash';
