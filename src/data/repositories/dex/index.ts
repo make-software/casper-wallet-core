@@ -32,7 +32,6 @@ import {
   Key,
   PublicKey,
   RpcClient,
-  Transaction,
 } from 'casper-js-sdk';
 import { sha256 } from '@noble/hashes/sha2';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
@@ -42,7 +41,7 @@ import {
   getDictionaryValue,
   keysToHex,
 } from '../../../utils/casperSdk/dex-contract';
-import { getTxTargetEntryPointType } from '../../../utils/casperSdk/entry-point-type';
+import { resolvePackageEntryPoint } from '../../../utils/casperSdk/entry-point-type';
 import { createCasperRpcClient } from '../../../utils/casperSdk/rpcClient';
 import {
   calculateMaxAmountWithSlippage,
@@ -170,6 +169,8 @@ export class DexContractRepository implements IDexContractRepository {
         amount: CLValue.newCLUInt256(amount),
       });
 
+      const pinned = await this._resolveApprovalVersion(contractPackageHash, entryPoint, network);
+
       if (useTransactionV1) {
         const transaction = createContractPackageCallTransaction({
           publicKey,
@@ -179,9 +180,8 @@ export class DexContractRepository implements IDexContractRepository {
           runtimeArgs,
           contractPackageHash,
           gasPriceTolerance: this._dexConfig.gasPriceTolerance,
+          ...pinned,
         });
-
-        await this._assertApprovalEntryPoint(transaction, network);
 
         return { kind: 'approve', entryPoint, paymentMotes, transaction };
       }
@@ -194,9 +194,8 @@ export class DexContractRepository implements IDexContractRepository {
         runtimeArgs,
         contractPackageHash,
         gasPriceTolerance: this._dexConfig.gasPriceTolerance,
+        contractVersion: pinned.contractVersion,
       });
-
-      await this._assertApprovalEntryPoint(Transaction.fromDeploy(deploy), network);
 
       return { kind: 'approve', entryPoint, paymentMotes, deploy };
     } catch (e) {
@@ -204,19 +203,30 @@ export class DexContractRepository implements IDexContractRepository {
     }
   }
 
-  private async _assertApprovalEntryPoint(
-    transaction: Transaction,
+  private async _resolveApprovalVersion(
+    contractPackageHash: string,
+    entryPoint: string,
     network: CasperNetwork,
-  ): Promise<void> {
-    const entryPointType = await getTxTargetEntryPointType(transaction, this._getClient(network));
+  ): Promise<{ contractVersion: number; protocolVersionMajor: number }> {
+    const resolved = await resolvePackageEntryPoint(
+      contractPackageHash.replace('hash-', ''),
+      entryPoint,
+      this._getClient(network),
+    );
+    const type = resolved?.entryPointType;
 
-    if (entryPointType === EntryPointType.Caller || entryPointType === EntryPointType.Session) {
+    if (type === EntryPointType.Caller || type === EntryPointType.Session) {
       throw new ApprovalEntryPointError('callerEntryPoint');
     }
 
-    if (entryPointType == null) {
+    if (!resolved) {
       throw new ApprovalEntryPointError('unverifiedEntryPoint');
     }
+
+    return {
+      contractVersion: resolved.contractVersion,
+      protocolVersionMajor: resolved.protocolVersionMajor,
+    };
   }
 
   /**

@@ -25,7 +25,10 @@ import {
 import { getBlockchainAmount } from '../../../utils/common';
 import { isTransactionSignedBy } from '../../../utils/transactions';
 import { createCasperRpcClient } from '../../../utils/casperSdk/rpcClient';
-import { getTxTargetEntryPointType } from '../../../utils/casperSdk/entry-point-type';
+import {
+  getTxTargetEntryPointType,
+  resolvePackageEntryPoint,
+} from '../../../utils/casperSdk/entry-point-type';
 import {
   buildAuctionManagerTransactions,
   buildCep18TransferTransactions,
@@ -133,11 +136,18 @@ export class CasperTransactionsRepository implements ICasperTransactionsReposito
         params;
       const timestamp = await this.getDateForTransaction(network);
 
+      const pinned = await this._resolveNftTransferVersion(
+        nft.contractPackageHash,
+        nft.standard === 'CEP95' ? 'transfer_from' : 'transfer',
+        network,
+      );
+
       const built = buildNftTransferTransactions(
         {
           network,
           contractPackageHash: nft.contractPackageHash,
           nftStandard: nft.standard,
+          ...pinned,
           senderPublicKeyHex: signer.publicKeyHex,
           recipientPublicKeyHex: toPublicKeyHex,
           paymentAmountMotes: getBlockchainAmount(paymentAmount, CSPR_COIN.decimals),
@@ -147,8 +157,6 @@ export class CasperTransactionsRepository implements ICasperTransactionsReposito
         },
         casperNetworkApiVersion,
       );
-
-      await this._assertTransferEntryPoint(built, network, 'sendNftTransfer');
 
       return await this._signAndSubmit(built, params);
     } catch (e) {
@@ -305,6 +313,32 @@ export class CasperTransactionsRepository implements ICasperTransactionsReposito
     if (types.some(t => t == null)) {
       throw new TransferEntryPointError('unverifiedEntryPoint', type);
     }
+  }
+
+  private async _resolveNftTransferVersion(
+    contractPackageHash: string,
+    entryPoint: string,
+    network: CasperNetwork,
+  ): Promise<{ contractVersion: number; protocolVersionMajor: number }> {
+    const resolved = await resolvePackageEntryPoint(
+      contractPackageHash,
+      entryPoint,
+      this._createRpcClient(network),
+    );
+    const type = resolved?.entryPointType;
+
+    if (type === EntryPointType.Caller || type === EntryPointType.Session) {
+      throw new TransferEntryPointError('callerEntryPoint', 'sendNftTransfer');
+    }
+
+    if (!resolved) {
+      throw new TransferEntryPointError('unverifiedEntryPoint', 'sendNftTransfer');
+    }
+
+    return {
+      contractVersion: resolved.contractVersion,
+      protocolVersionMajor: resolved.protocolVersionMajor,
+    };
   }
 
   private async _signAndSubmit(

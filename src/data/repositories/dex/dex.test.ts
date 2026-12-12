@@ -28,6 +28,12 @@ const PUBLIC_KEY = '0106956df3aba7115e28271d053205ec7f33cab259f8e2da2f38150f0ece
 /** blake2b-256(accountKey.bytes() ++ tradeContractKey.bytes()) for PUBLIC_KEY on mainnet. */
 const ALLOWANCES_DICT_KEY = 'd3cf5c22d374ac6ec3e20c825ad6f38b47f15ba4db675ab3ab598d0fa6c03782';
 
+const resolved = (entryPointType: EntryPointType) => ({
+  entryPointType,
+  contractVersion: 7,
+  protocolVersionMajor: 2,
+});
+
 const GRPC_URL = {
   mainnet: 'https://rpc.mainnet.example.com',
   testnet: 'https://rpc.testnet.example.com',
@@ -244,8 +250,8 @@ describe('DexContractRepository', () => {
       const repo = new DexContractRepository(GRPC_URL, DEX_CONFIG);
       const spy = jest.spyOn(repo, 'buildApprovalTransaction');
       const resolver = jest
-        .spyOn(entryPointTypeModule, 'getTxTargetEntryPointType')
-        .mockResolvedValue(EntryPointType.Called);
+        .spyOn(entryPointTypeModule, 'resolvePackageEntryPoint')
+        .mockResolvedValue(resolved(EntryPointType.Called));
 
       await repo.buildRevokeApprovalTransaction({
         network: 'mainnet',
@@ -272,8 +278,8 @@ describe('DexContractRepository', () => {
       const repo = new DexContractRepository(GRPC_URL, DEX_CONFIG);
       jest.spyOn(repo as any, '_getClient').mockReturnValue({});
       const resolver = jest
-        .spyOn(entryPointTypeModule, 'getTxTargetEntryPointType')
-        .mockResolvedValue(type);
+        .spyOn(entryPointTypeModule, 'resolvePackageEntryPoint')
+        .mockResolvedValue(type === null ? null : resolved(type));
 
       return { repo, resolver };
     };
@@ -288,9 +294,11 @@ describe('DexContractRepository', () => {
       expect(result.kind).toBe('approve');
       expect(result.transaction).toBeDefined();
       expect(resolver).toHaveBeenCalledTimes(1);
-      const checked = resolver.mock.calls[0][0];
-      expect(checked.entryPoint.customEntryPoint).toBe('approve');
-      expect(checked.target.stored?.id.byPackageHash?.addr.toHex()).toBe(CONTRACT_PACKAGE_HASH);
+      expect(resolver).toHaveBeenCalledWith(CONTRACT_PACKAGE_HASH, 'approve', expect.anything());
+      const target = result.transaction?.target.stored?.id.byPackageHash;
+      expect(target?.addr.toHex()).toBe(CONTRACT_PACKAGE_HASH);
+      expect(target?.version).toBe(7);
+      expect(target?.protocolVersionMajor).toBe(2);
     });
 
     it('returns the Deploy approval when the entry point is Called', async () => {
@@ -301,7 +309,22 @@ describe('DexContractRepository', () => {
       expect(result.kind).toBe('approve');
       expect(result.deploy).toBeDefined();
       expect(resolver).toHaveBeenCalledTimes(1);
-      expect(resolver.mock.calls[0][0].getDeploy()).toBeDefined();
+      expect(resolver).toHaveBeenCalledWith(CONTRACT_PACKAGE_HASH, 'approve', expect.anything());
+      expect(result.deploy?.session.storedVersionedContractByHash?.version).toBe(7);
+    });
+
+    it('pins a revoke like an approval', async () => {
+      const { repo, resolver } = setup(EntryPointType.Called);
+
+      const result = await repo.buildRevokeApprovalTransaction({
+        network: 'mainnet',
+        publicKey: PUBLIC_KEY,
+        contractPackageHash: CONTRACT_PACKAGE_HASH,
+        useTransactionV1: true,
+      });
+
+      expect(resolver).toHaveBeenCalledWith(CONTRACT_PACKAGE_HASH, 'approve', expect.anything());
+      expect(result.transaction?.target.stored?.id.byPackageHash?.version).toBe(7);
     });
 
     it.each([

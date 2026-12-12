@@ -697,9 +697,11 @@ describe('DexContractRepository builders', () => {
     let resolver: jest.SpyInstance;
 
     beforeEach(() => {
-      resolver = jest
-        .spyOn(entryPointTypeModule, 'getTxTargetEntryPointType')
-        .mockResolvedValue(EntryPointType.Called);
+      resolver = jest.spyOn(entryPointTypeModule, 'resolvePackageEntryPoint').mockResolvedValue({
+        entryPointType: EntryPointType.Called,
+        contractVersion: 7,
+        protocolVersionMajor: 2,
+      });
     });
 
     afterEach(() => resolver.mockRestore());
@@ -726,6 +728,8 @@ describe('DexContractRepository builders', () => {
 
       const call = spy.mock.calls[0][0];
       expect(call.contractPackageHash).toBe(TOKEN_A.packageHash);
+      expect(call.contractVersion).toBe(7);
+      expect(call.protocolVersionMajor).toBe(2);
       expect(call.entryPoint).toBe('approve');
       expect(call.runtimeArgs.args.get('spender')?.key?.toPrefixedString()).toBe(
         `hash-${TradeContractPackageHash[NETWORK]}`,

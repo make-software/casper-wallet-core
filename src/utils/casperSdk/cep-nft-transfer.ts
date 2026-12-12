@@ -44,6 +44,10 @@ export interface IMakeNftTransferDeployParams {
   tokenHash?: string;
   timestamp?: string;
   gasPrice?: number;
+  /** Package version to call; omitted, the node runs the package's latest enabled one. */
+  contractVersion?: number;
+  /** Protocol major of `contractVersion`. Only a TransactionV1 can carry it. */
+  protocolVersionMajor?: number;
 }
 
 /**
@@ -61,6 +65,7 @@ export interface IMakeNftTransferDeployParams {
  * @param params.tokenId - The ID of the token to transfer. Optional and used if the standard requires it.
  * @param params.tokenHash - The hash of the token to transfer. Optional and used if the standard requires it.
  * @param params.timestamp - (Optional) The timestamp in ISO 8601 format
+ * @param params.contractVersion - (Optional) The package version to pin.
  *
  * @returns A deploy object representing the NFT transfer operation.
  *
@@ -92,6 +97,7 @@ export const makeNftTransferDeploy = ({
   tokenHash,
   timestamp,
   gasPrice = 1,
+  contractVersion,
 }: IMakeNftTransferDeployParams): Deploy => {
   const senderPublicKey = PublicKey.newPublicKey(senderPublicKeyHex);
 
@@ -109,6 +115,7 @@ export const makeNftTransferDeploy = ({
     ContractHash.newContract(contractPackageHash),
     nftStandard === NFTTokenStandard.CEP95 ? 'transfer_from' : 'transfer',
     args,
+    contractVersion,
   );
 
   const payment = ExecutableDeployItem.standardPayment(paymentAmount);
@@ -143,10 +150,12 @@ export const makeNftTransferTransaction = ({
   timestamp,
   casperNetworkApiVersion,
   gasPrice = 1,
+  contractVersion,
+  protocolVersionMajor,
 }: IMakeNftTransferTransactionParams): Transaction => {
   if (casperNetworkApiVersion.startsWith('2.')) {
     let txBuilder = new ContractCallBuilder()
-      .byPackageHash(contractPackageHash)
+      .byPackageHash(contractPackageHash, contractVersion, protocolVersionMajor)
       .entryPoint(nftStandard === NFTTokenStandard.CEP95 ? 'transfer_from' : 'transfer')
       .from(PublicKey.fromHex(senderPublicKeyHex))
       .chainName(chainName)
@@ -180,6 +189,7 @@ export const makeNftTransferTransaction = ({
         tokenId,
         tokenHash,
         timestamp,
+        contractVersion,
       }),
     );
   }

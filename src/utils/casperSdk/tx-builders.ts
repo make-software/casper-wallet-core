@@ -154,6 +154,8 @@ export interface IBuildNftTransferParams {
   tokenHash?: string;
   timestamp?: string;
   gasPrice?: number;
+  contractVersion?: number;
+  protocolVersionMajor?: number;
 }
 
 export const buildNftTransferTransactions = (
@@ -168,6 +170,8 @@ export const buildNftTransferTransactions = (
     tokenHash,
     timestamp,
     gasPrice = 1,
+    contractVersion,
+    protocolVersionMajor,
   }: IBuildNftTransferParams,
   casperNetworkApiVersion: string,
 ): IBuiltCasperTransaction => {
@@ -186,6 +190,8 @@ export const buildNftTransferTransactions = (
     timestamp,
     casperNetworkApiVersion,
     gasPrice,
+    contractVersion,
+    protocolVersionMajor,
   });
 
   // required for old Ledger apps
@@ -200,6 +206,7 @@ export const buildNftTransferTransactions = (
     tokenHash,
     timestamp,
     gasPrice,
+    contractVersion,
   });
 
   return { transaction, fallbackDeploy };

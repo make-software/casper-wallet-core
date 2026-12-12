@@ -303,6 +303,27 @@ describe('buildNftTransferTransactions', () => {
     );
   });
 
+  it('pins both forms to the given package version', () => {
+    const { transaction, fallbackDeploy } = buildNftTransferTransactions(
+      { ...params, contractVersion: 4, protocolVersionMajor: 2 },
+      '2.0.0',
+    );
+    const target = transaction.target.stored?.id.byPackageHash;
+
+    expect(target?.version).toBe(4);
+    expect(target?.protocolVersionMajor).toBe(2);
+    expect(fallbackDeploy.session.storedVersionedContractByHash?.version).toBe(4);
+  });
+
+  it('1.x: pins the Deploy-derived transaction to the given version', () => {
+    const { transaction } = buildNftTransferTransactions(
+      { ...params, contractVersion: 4, protocolVersionMajor: 2 },
+      '1.5.8',
+    );
+
+    expect(transaction.getDeploy()?.session.storedVersionedContractByHash?.version).toBe(4);
+  });
+
   it('CEP95, 2.x: V1 tx entry point transfer_from', () => {
     const { transaction } = buildNftTransferTransactions(
       { ...params, nftStandard: 'CEP95' },

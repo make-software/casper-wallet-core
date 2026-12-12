@@ -122,10 +122,17 @@ const nftFixture = (tokenIdType: INft['tokenIdType']): INft => ({
   timestamp: '2026-01-01T00:00:00.000Z',
 });
 
+const RESOLVED_NFT = {
+  entryPointType: EntryPointType.Called,
+  contractVersion: 4,
+  protocolVersionMajor: 2,
+};
+
 beforeEach(() => {
   jest
     .spyOn(entryPointTypeModule, 'getTxTargetEntryPointType')
     .mockResolvedValue(EntryPointType.Called);
+  jest.spyOn(entryPointTypeModule, 'resolvePackageEntryPoint').mockResolvedValue(RESOLVED_NFT);
 });
 
 describe('CasperTransactionsRepository rpc plumbing', () => {
@@ -870,22 +877,81 @@ describe('transfer entry point guard', () => {
     expect(resolver).not.toHaveBeenCalled();
   });
 
-  it('submits an NFT transfer to a Called entry point', async () => {
+  it('resolves the NFT package once and pins both signed forms to its version', async () => {
+    const resolver = jest.spyOn(entryPointTypeModule, 'resolvePackageEntryPoint');
     const { signer } = makeFakeSigner(sender);
 
     await expect(sendNft(signer)).resolves.toBe('submitted');
+
+    expect(resolver).toHaveBeenCalledTimes(1);
+    expect(resolver).toHaveBeenCalledWith(CONTRACT_PACKAGE_HASH, 'transfer', expect.anything());
+    const [tx, options] = (signer.getSignedTransaction as jest.Mock).mock.calls[0];
+    const target = tx.target.stored?.id.byPackageHash;
+    expect(target.addr.toHex()).toBe(CONTRACT_PACKAGE_HASH);
+    expect(target.version).toBe(4);
+    expect(target.protocolVersionMajor).toBe(2);
+    expect(options.fallbackDeploy.session.storedVersionedContractByHash.entryPoint).toBe(
+      'transfer',
+    );
+    expect(options.fallbackDeploy.session.storedVersionedContractByHash.version).toBe(4);
   });
 
-  it('refuses an NFT transfer to a Caller entry point before signing', async () => {
-    jest
-      .spyOn(entryPointTypeModule, 'getTxTargetEntryPointType')
-      .mockResolvedValue(EntryPointType.Caller);
+  it('resolves transfer_from for a CEP-95 NFT and pins both forms', async () => {
+    const resolver = jest.spyOn(entryPointTypeModule, 'resolvePackageEntryPoint');
     const { signer } = makeFakeSigner(sender);
 
-    await expect(sendNft(signer)).rejects.toMatchObject({
-      reason: 'callerEntryPoint',
-      type: 'sendNftTransfer',
-    });
+    await expect(
+      new CasperTransactionsRepository(GrpcUrl).sendNftTransfer({
+        nft: { ...nftFixture('uint'), standard: 'CEP95' },
+        network: 'testnet',
+        casperNetworkApiVersion: '2.0.0',
+        toPublicKeyHex: recipient,
+        paymentAmount: '2.5',
+        signer,
+      }),
+    ).resolves.toBe('submitted');
+
+    expect(resolver).toHaveBeenCalledWith(CONTRACT_PACKAGE_HASH, 'transfer_from', expect.anything());
+    const [tx, options] = (signer.getSignedTransaction as jest.Mock).mock.calls[0];
+    expect(tx.target.stored?.id.byPackageHash.version).toBe(4);
+    expect(options.fallbackDeploy.session.storedVersionedContractByHash.version).toBe(4);
+  });
+
+  it('pins the Deploy-derived transaction on a 1.x API', async () => {
+    mockPutDeploy.mockResolvedValue({ deployHash: { toHex: () => 'submitted' } });
+    const { signer } = makeFakeSigner(sender);
+
+    await expect(
+      new CasperTransactionsRepository(GrpcUrl).sendNftTransfer({
+        nft: nftFixture('uint'),
+        network: 'testnet',
+        casperNetworkApiVersion: '1.5.8',
+        toPublicKeyHex: recipient,
+        paymentAmount: '2.5',
+        signer,
+      }),
+    ).resolves.toBe('submitted');
+
+    const [tx] = (signer.getSignedTransaction as jest.Mock).mock.calls[0];
+    expect(tx.getDeploy().session.storedVersionedContractByHash.version).toBe(4);
+  });
+
+  it.each([
+    [EntryPointType.Caller, 'callerEntryPoint', 'errors:caller-entry-point'],
+    [EntryPointType.Session, 'callerEntryPoint', 'errors:caller-entry-point'],
+    [null, 'unverifiedEntryPoint', 'errors:unverified-entry-point'],
+  ])('refuses an NFT transfer when the resolver gives %s', async (resolved, reason, message) => {
+    jest
+      .spyOn(entryPointTypeModule, 'resolvePackageEntryPoint')
+      .mockResolvedValue(resolved === null ? null : { ...RESOLVED_NFT, entryPointType: resolved });
+    const { signer } = makeFakeSigner(sender);
+
+    const rejection = sendNft(signer);
+
+    await expect(rejection).rejects.toBeInstanceOf(TransferEntryPointError);
+    await expect(rejection).rejects.toMatchObject({ reason, message, type: 'sendNftTransfer' });
     expect(signer.getSignedTransaction).not.toHaveBeenCalled();
+    expect(mockPutTransaction).not.toHaveBeenCalled();
+    expect(mockPutDeploy).not.toHaveBeenCalled();
   });
 });

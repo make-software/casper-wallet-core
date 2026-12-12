@@ -23,6 +23,8 @@ export const createContractPackageCallTransaction = (params: {
   runtimeArgs: Args;
   contractPackageHash: string;
   gasPriceTolerance: number;
+  contractVersion?: number;
+  protocolVersionMajor?: number;
 }): Transaction => {
   const {
     publicKey,
@@ -32,11 +34,17 @@ export const createContractPackageCallTransaction = (params: {
     runtimeArgs,
     contractPackageHash,
     gasPriceTolerance,
+    contractVersion,
+    protocolVersionMajor,
   } = params;
 
   return new ContractCallBuilder()
     .from(PublicKey.fromHex(publicKey))
-    .byPackageHash(contractPackageHash.replace('hash-', ''))
+    .byPackageHash(
+      contractPackageHash.replace('hash-', ''),
+      contractVersion,
+      protocolVersionMajor,
+    )
     .entryPoint(entryPoint)
     .runtimeArgs(runtimeArgs)
     .chainName(chainName)
@@ -93,6 +101,7 @@ export const createContractDeploy = (params: {
   runtimeArgs: Args;
   contractPackageHash: string;
   gasPriceTolerance: number;
+  contractVersion?: number;
 }): Deploy => {
   const {
     publicKey,
@@ -102,6 +111,7 @@ export const createContractDeploy = (params: {
     runtimeArgs,
     contractPackageHash,
     gasPriceTolerance,
+    contractVersion,
   } = params;
 
   const deployHeader = DeployHeader.default();
@@ -119,6 +129,7 @@ export const createContractDeploy = (params: {
     contractHash,
     entryPoint,
     runtimeArgs,
+    contractVersion,
   );
 
   return Deploy.makeDeploy(deployHeader, payment, session);
