@@ -4,6 +4,29 @@ All notable changes to **CasperWalletCore** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] — Account authority: custom payment, Caller entry points, WASM spending limit
+
+**Release with the app update.** Two new error message keys, `errors:caller-entry-point` and
+`errors:unverified-entry-point`: add both to your message map. A CEP-18 or NFT send, or a DEX
+approval, now fails when the target entry point cannot be checked, for example with the node
+unreachable.
+
+### Added
+
+- `ITxSignatureRequest.accountAuthority`: why code in the request runs with the signer's
+  authority. `'customPayment'`, `'callerEntryPoint'` (the called entry point is `Caller`, or
+  `Session` in 1.x), or `'unverifiedEntryPoint'` (its type could not be read). The action card is
+  unchanged. Show a warning for any entry.
+- `ITxSignatureRequestWasmAction.spendingLimit`: the most CSPR session WASM may spend from the
+  main purse. `null` under custom payment.
+- `TransferEntryPointError` (`sendTokenTransfer`, `sendNftTransfer`) and `ApprovalEntryPointError`
+  (`buildApprovalTransaction`, `buildRevokeApprovalTransaction`), each with `reason`, raised
+  before signing.
+
+### Changed
+
+- A CEP-95 transfer's fallback Deploy calls `transfer_from`, like the TransactionV1.
+
 ## [Unreleased] — Payment display: pricing modes and custom payment
 
 **Release with the app update.** `formattedPaymentAmount` is now `'N/A'` for Fixed, Prepaid and
