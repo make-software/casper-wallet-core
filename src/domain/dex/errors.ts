@@ -16,7 +16,8 @@ export class DexError extends DomainError<DexErrorType> implements IDexError {
 
 /**
  * An approval would call an entry point that runs with the owner's authority (`Caller`, `Session`
- * in 1.x), or whose type could not be read. Raised before the transaction is returned.
+ * in 1.x), or whose type the node's answer does not show. Raised before the transaction is
+ * returned; an unreachable node fails the build with a plain {@link DexError} instead.
  */
 export class ApprovalEntryPointError extends DexError {
   constructor(readonly reason: EntryPointAuthorityReason) {

@@ -5,7 +5,9 @@ import {
   Deploy,
   DeployHeader,
   EntryPointType,
+  ErrProcessHttpRequest,
   ExecutableDeployItem,
+  HttpError,
   NativeTransferBuilder,
   PublicKey,
   RpcClient,
@@ -90,6 +92,18 @@ const fakeNode = (state: Record<string, unknown>) => {
   });
   return { client, queries };
 };
+
+const unreachableNode = (error: Error) =>
+  new RpcClient({
+    processCall: async () => {
+      throw error;
+    },
+  });
+
+const UNREACHABLE: Array<[string, Error]> = [
+  ['no response', new Error(`${ErrProcessHttpRequest.message}, details: fetch failed`)],
+  ['an HTTP error status', new HttpError(503, new Error('Service Unavailable'))],
+];
 
 const call = (target: (b: ContractCallBuilder) => ContractCallBuilder, entryPoint = 'transfer') =>
   target(new ContractCallBuilder().from(SENDER))
@@ -272,6 +286,15 @@ describe('getTxTargetEntryPointType', () => {
     ).resolves.toBeNull();
   });
 
+  it.each(UNREACHABLE)('throws when the node gives %s', async (_, error) => {
+    await expect(
+      getTxTargetEntryPointType(
+        call(b => b.byHash(C1)),
+        unreachableNode(error),
+      ),
+    ).rejects.toBe(error);
+  });
+
   it('gives null when the node answers with an error', async () => {
     const node = fakeNode({});
 
@@ -351,6 +374,12 @@ describe('resolvePackageEntryPoint', () => {
     await expect(resolvePackageEntryPoint(PACKAGE, 'transfer', node.client)).resolves.toBeNull();
   });
 
+  it.each(UNREACHABLE)('throws when the node gives %s', async (_, error) => {
+    await expect(
+      resolvePackageEntryPoint(PACKAGE, 'transfer', unreachableNode(error)),
+    ).rejects.toBe(error);
+  });
+
   it('gives null when the node answers with an error', async () => {
     await expect(
       resolvePackageEntryPoint(PACKAGE, 'transfer', fakeNode({}).client),
@@ -406,6 +435,15 @@ describe('resolveTxTargetEntryPoint', () => {
         node.client,
       ),
     ).resolves.toEqual({ entryPointType: EntryPointType.Called, packageVersion: null });
+  });
+
+  it.each(UNREACHABLE)('throws when the node gives %s', async (_, error) => {
+    await expect(
+      resolveTxTargetEntryPoint(
+        call(b => b.byPackageHash(PACKAGE)),
+        unreachableNode(error),
+      ),
+    ).rejects.toBe(error);
   });
 
   it('gives null when the target cannot be read', async () => {

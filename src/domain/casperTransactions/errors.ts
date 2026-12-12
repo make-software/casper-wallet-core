@@ -45,7 +45,8 @@ export class KeyPairMismatchError extends CasperTransactionsError {
 
 /**
  * A token or NFT transfer would call an entry point that runs with the sender's authority (`Caller`,
- * `Session` in 1.x), or whose type could not be read. Raised before signing.
+ * `Session` in 1.x), or whose type the node's answer does not show. Raised before signing; an
+ * unreachable node fails the send with a plain {@link CasperTransactionsError} instead.
  */
 export class TransferEntryPointError extends CasperTransactionsError {
   constructor(

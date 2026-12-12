@@ -847,6 +847,24 @@ describe('transfer entry point guard', () => {
     },
   );
 
+  it('fails a CEP-18 transfer with a plain CasperTransactionsError when the node is unreachable', async () => {
+    const unreachable = new Error('failed to send http request, details: fetch failed');
+    jest.spyOn(entryPointTypeModule, 'getTxTargetEntryPointType').mockRejectedValue(unreachable);
+    const { signer } = makeFakeSigner(sender);
+
+    const rejection = sendCep18(signer);
+
+    await expect(rejection).rejects.not.toBeInstanceOf(TransferEntryPointError);
+    await expect(rejection).rejects.toMatchObject({
+      name: 'CasperTransactionsError',
+      type: 'sendTokenTransfer',
+      message: unreachable.message,
+    });
+    expect(signer.getSignedTransaction).not.toHaveBeenCalled();
+    expect(mockPutTransaction).not.toHaveBeenCalled();
+    expect(mockPutDeploy).not.toHaveBeenCalled();
+  });
+
   it('refuses when only the fallback Deploy calls a Caller entry point', async () => {
     jest
       .spyOn(entryPointTypeModule, 'getTxTargetEntryPointType')
@@ -938,6 +956,24 @@ describe('transfer entry point guard', () => {
 
     const [tx] = (signer.getSignedTransaction as jest.Mock).mock.calls[0];
     expect(tx.getDeploy().session.storedVersionedContractByHash.version).toBe(4);
+  });
+
+  it('fails an NFT transfer with a plain CasperTransactionsError when the node is unreachable', async () => {
+    const unreachable = new Error('failed to send http request, details: fetch failed');
+    jest.spyOn(entryPointTypeModule, 'resolvePackageEntryPoint').mockRejectedValue(unreachable);
+    const { signer } = makeFakeSigner(sender);
+
+    const rejection = sendNft(signer);
+
+    await expect(rejection).rejects.not.toBeInstanceOf(TransferEntryPointError);
+    await expect(rejection).rejects.toMatchObject({
+      name: 'CasperTransactionsError',
+      type: 'sendNftTransfer',
+      message: unreachable.message,
+    });
+    expect(signer.getSignedTransaction).not.toHaveBeenCalled();
+    expect(mockPutTransaction).not.toHaveBeenCalled();
+    expect(mockPutDeploy).not.toHaveBeenCalled();
   });
 
   it.each([

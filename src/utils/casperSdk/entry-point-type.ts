@@ -3,6 +3,8 @@ import {
   type ContractPackage,
   type ContractVersion,
   type EntryPointType,
+  ErrProcessHttpRequest,
+  HttpError,
   type RpcClient,
   type Transaction,
 } from 'casper-js-sdk';
@@ -17,7 +19,8 @@ export interface IResolvedPackageEntryPoint {
 /**
  * Entry point type of the stored contract `tx` calls, read from the node's latest state. A package
  * target uses its pinned version, else its highest enabled one. `null` when `tx` calls no stored
- * contract or any step cannot be read; never throws, and `null` never means safe.
+ * contract or the node's answer lacks a step; `null` never means safe. Throws when the node gives
+ * no response or an HTTP error status.
  */
 export async function getTxTargetEntryPointType(
   tx: Transaction,
@@ -69,14 +72,15 @@ export async function resolveTxTargetEntryPoint(
           }
         : null,
     };
-  } catch {
-    return null;
+  } catch (e) {
+    return nullUnlessUnreachable(e);
   }
 }
 
 /**
  * Entry point `entryPointName` of the highest enabled version of package `contractPackageHash`
- * (hex, no prefix); `null` when unreadable. Never throws.
+ * (hex, no prefix); `null` when the node's answer lacks it. Throws like
+ * {@link getTxTargetEntryPointType} when the node cannot be reached.
  */
 export async function resolvePackageEntryPoint(
   contractPackageHash: string,
@@ -105,9 +109,22 @@ export async function resolvePackageEntryPoint(
           protocolVersionMajor: version.protocolVersionMajor,
         }
       : null;
-  } catch {
-    return null;
+  } catch (e) {
+    return nullUnlessUnreachable(e);
   }
+}
+
+/** A JSON-RPC error carries its negative code in `statusCode`; an HTTP status is positive. */
+function nullUnlessUnreachable(e: unknown): null {
+  const unreachable = HttpError.isHttpError(e)
+    ? e.statusCode > 0
+    : e instanceof Error && e.message.startsWith(ErrProcessHttpRequest.message);
+
+  if (unreachable) {
+    throw e;
+  }
+
+  return null;
 }
 
 interface ITargetContract {

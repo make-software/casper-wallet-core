@@ -344,6 +344,21 @@ describe('DexContractRepository', () => {
       });
     });
 
+    it('fails an approval with a plain DexError when the node is unreachable', async () => {
+      const { repo, resolver } = setup(EntryPointType.Called);
+      const unreachable = new Error('failed to send http request, details: fetch failed');
+      resolver.mockRejectedValue(unreachable);
+
+      const rejection = repo.buildApprovalTransaction(approvalParams(true));
+
+      await expect(rejection).rejects.not.toBeInstanceOf(ApprovalEntryPointError);
+      await expect(rejection).rejects.toMatchObject({
+        name: 'DexRepositoryError',
+        type: 'buildApprovalTransaction',
+        message: unreachable.message,
+      });
+    });
+
     it('rejects a revoke when the entry point is Caller', async () => {
       const { repo } = setup(EntryPointType.Caller);
 

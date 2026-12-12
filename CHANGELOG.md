@@ -8,8 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 **Release with the app update.** Two new error message keys, `errors:caller-entry-point` and
 `errors:unverified-entry-point`: add both to your message map. A CEP-18 or NFT send, or a DEX
-approval, now fails when the target entry point cannot be checked, for example with the node
-unreachable.
+approval, now fails with `unverifiedEntryPoint` when the node's answer does not show the target
+entry point's type. An unreachable node (no response or an HTTP error status) fails it with the
+usual `CasperTransactionsError` or `DexError`; show your network error for those.
 
 ### Added
 
