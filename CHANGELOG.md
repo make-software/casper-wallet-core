@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 **Release with the app update.** `formattedPaymentAmount` is now `'N/A'` for Fixed, Prepaid and
 unknown payments, so an app that appends ` CSPR` to it shows "N/A CSPR". With a known amount the
-three payment strings now hold the maximum fee (`gasLimit × gasPriceTolerance`), not the gas limit.
+three payment strings now hold the maximum fee (`gasLimit × gasPriceMultiplier`), not the gas limit.
 Render the fee from `payment.kind`.
 
 ### Added
@@ -16,12 +16,14 @@ Render the fee from `payment.kind`.
 - `ITxSignatureRequest` gains `payment`: a known CSPR amount (`kind: 'amount'`, with its gas
   price tolerance), Fixed pricing (`kind: 'fixed'`, gas price tolerance and additional
   computation factor, no amount), Prepaid pricing (`kind: 'prepaid'`, receipt hash) or an unknown
-  amount (`kind: 'unknown'`; `reason: 'customPayment'` for a Deploy with payment code,
-  `'unreadableAmount'` otherwise). Render the fee from `payment.kind`.
+  amount (`kind: 'unknown'`; `reason: 'customPayment'` for a Deploy with payment code or a
+  TransactionV1 with `standard_payment: false`, `'unreadableAmount'` otherwise). Render the fee
+  from `payment.kind`.
 - In the `amount` payment, `amount`, `decimalAmount`, `formattedDecimalAmount` and `fiatAmount`
-  are the maximum fee, the most the signature authorises: `gasLimit × gasPriceTolerance`
-  (`gasLimit` for a TransactionV1 native transfer). `gasLimit` is the limit in motes at gas price
-  1; the node charges it at the era gas price, which can rise up to the tolerance.
+  are the maximum fee, the most the signature authorises: `gasLimit × gasPriceMultiplier`.
+  `gasPriceMultiplier` is the gas price tolerance, or 1 for a TransactionV1 native transfer, which
+  pays a flat cost. `gasLimit` is the limit in motes at gas price 1; the node charges it at the era
+  gas price, which can rise up to the tolerance.
 
 ### Changed
 
@@ -31,7 +33,7 @@ Render the fee from `payment.kind`.
 - Without a known amount, `paymentAmount` and `formattedPaymentAmount` are `'N/A'` (the latter
   was `'0'`) and `fiatPaymentAmount` is `''`. A Fixed or Prepaid request with a fiat rate no longer
   throws. `paymentAmount` is now also `'N/A'` for inputs that used to give a number: a native
-  transfer outside mainnet and testnet, a TransactionV1 with `standard_payment: false`, a gas price
+  transfer on a chain other than `casper` and `casper-test`, a TransactionV1 with `standard_payment: false`, a gas price
   tolerance below 1, and a custom-payment Deploy with an `amount` argument. Do no arithmetic on
   `paymentAmount` without checking `payment.kind`.
 - A gas price tolerance below 1 (a TransactionV1 `gas_price_tolerance` or a Deploy header
@@ -42,12 +44,12 @@ Render the fee from `payment.kind`.
   code deposits. A TransactionV1 with `standard_payment: false` showed its `payment_amount`.
 - A Deploy's standard payment is read exactly from its `amount` argument, also above 2^53 motes;
   a missing or non-U512 `amount` is unknown, not `0`.
-- A native CSPR transfer with standard payment on mainnet or testnet is charged the network
+- A native CSPR transfer with standard payment on chain `casper` or `casper-test` is charged the network
   transfer cost (`NATIVE_TRANSFER_GAS_LIMIT`, 0.1 CSPR), not the payment it states: the node
   charges that cost instead. A TransactionV1 transfer pays it flat, so its maximum fee is
   `gasLimit` whatever its gas price tolerance; a Deploy transfer pays it at the gas price, so its
-  maximum is `gasLimit × gasPriceTolerance`. On any other network it has no known amount
-  (`reason: 'unreadableAmount'`).
+  maximum is `gasLimit × gasPriceTolerance`. On any other chain name, aliases such as `mainnet`
+  or `x:casper` included, it has no known amount (`reason: 'unreadableAmount'`).
 - A TransactionV1 PaymentLimited amount of `0` is a known `'0'` (it was `'N/A'`).
 - `prepareSignatureRequest` rejects with `InvalidTransactionJsonError` (`reason:
 'ambiguousVariant'`) a Deploy whose session or payment JSON sets more than one variant (for
@@ -61,6 +63,8 @@ Render the fee from `payment.kind`.
 - `InvalidTransactionJsonError` gains `reason: 'malformed' | 'ambiguousVariant'`
   (`InvalidTransactionJsonReason`), set by an optional second constructor argument that defaults to
   `'malformed'`.
+- `prepareSignatureRequest` rejects transaction JSON the SDK cannot parse with
+  `InvalidTransactionJsonError` (`reason: 'malformed'`); it was a generic `TxSignatureRequestError`.
 
 ## [Unreleased] — Native and system-contract actions: auction arguments, reservations, Burn, hash-only classification
 

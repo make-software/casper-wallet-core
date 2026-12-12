@@ -261,8 +261,7 @@ export type ITxSignatureRequestPayment =
 
 /**
  * Payment limited to a known amount. `amount` (and its decimal, formatted and fiat forms) is the most
- * the signature authorises: `gasLimit × gasPriceTolerance`, or `gasLimit` for a TransactionV1 native
- * transfer, which the network charges at a flat cost. `gasLimit` is in motes at gas price 1.
+ * the signature authorises: `gasLimit × gasPriceMultiplier`. `gasLimit` is in motes at gas price 1.
  */
 export interface ITxSignatureRequestAmountPayment extends Pick<
   INativeCsprDeploy,
@@ -271,6 +270,8 @@ export interface ITxSignatureRequestAmountPayment extends Pick<
   readonly kind: 'amount';
   /** Highest gas price the signer accepts, at least 1; a Deploy's header `gas_price`. */
   readonly gasPriceTolerance: number;
+  /** `gasPriceTolerance`, or 1 for a TransactionV1 native transfer, which costs a flat fee. */
+  readonly gasPriceMultiplier: number;
   readonly gasLimit: string;
 }
 
@@ -291,7 +292,7 @@ export interface ITxSignatureRequestPrepaidPayment {
  * Payment whose amount cannot be known. `customPayment`: a Deploy with payment code, or a
  * TransactionV1 with `standard_payment: false`; the payment code decides what it pays.
  * `unreadableAmount`: a missing, mistyped or out-of-range amount or gas price tolerance, no pricing
- * mode set, or a native transfer outside mainnet and testnet.
+ * mode set, or a native transfer on a chain other than `casper` and `casper-test`.
  */
 export interface ITxSignatureRequestUnknownPayment {
   readonly kind: 'unknown';

@@ -87,15 +87,20 @@ describe('TxSignatureRequestRepository', () => {
     ).rejects.toBeInstanceOf(TxSignatureRequestError);
   });
 
-  it('wraps InvalidTransactionJsonError when JSON is null', async () => {
+  it.each([
+    ['null', null],
+    ['an empty object', {}],
+    ['an unparseable string', '{not valid}'],
+  ])('rejects %s as malformed transaction JSON', async (_, transactionJson) => {
     const { repo } = buildRepo();
 
-    await expect(
-      repo.prepareSignatureRequest({
-        transactionJson: null as never,
-        signingPublicKeyHex: SIGNING_KEY,
-      }),
-    ).rejects.toBeDefined();
+    const rejection = repo.prepareSignatureRequest({
+      transactionJson: transactionJson as never,
+      signingPublicKeyHex: SIGNING_KEY,
+    });
+
+    await expect(rejection).rejects.toBeInstanceOf(InvalidTransactionJsonError);
+    await expect(rejection).rejects.toMatchObject({ reason: 'malformed' });
   });
 
   it('keeps the proxy header off the nested accounts lookup', async () => {
@@ -145,10 +150,14 @@ describe('TxSignatureRequestRepository', () => {
         }),
       );
 
-    const deployJson = (payment: ExecutableDeployItem, session: ExecutableDeployItem) => {
+    const deployJson = (
+      payment: ExecutableDeployItem,
+      session: ExecutableDeployItem,
+      chainName = 'casper-test',
+    ) => {
       const header = DeployHeader.default();
       header.account = sender;
-      header.chainName = 'casper-test';
+      header.chainName = chainName;
       return Deploy.toJSON(Deploy.makeDeploy(header, payment, session));
     };
 
@@ -295,6 +304,21 @@ describe('TxSignatureRequestRepository', () => {
         ).rejects.toBeInstanceOf(InvalidTransactionJsonError);
       },
     );
+
+    it('rejects an ambiguous Deploy on a chain the library does not know', async () => {
+      const session = wasm();
+      session.transfer = TransferDeployItem.newTransfer('5', sender, undefined, 1);
+
+      await expect(
+        prepare(
+          deployJson(
+            ExecutableDeployItem.standardPayment('1000000000000'),
+            session,
+            'casper-net-1',
+          ),
+        ),
+      ).rejects.toMatchObject({ reason: 'ambiguousVariant' });
+    });
 
     it('names the ambiguity as the source of the rejection', async () => {
       const session = wasm();

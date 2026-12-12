@@ -59,7 +59,7 @@ export class TxSignatureRequestRepository implements ITxSignatureRequestReposito
     env = 'PRODUCTION',
   }: IPrepareSignatureRequestParams): Promise<ITxSignatureRequest> {
     try {
-      const tx = Transaction.fromJSON(transactionJson);
+      const tx = parseTransactionJson(transactionJson);
 
       if (!isUnambiguousTransaction(tx)) {
         throw new InvalidTransactionJsonError(undefined, 'ambiguousVariant');
@@ -346,5 +346,13 @@ export class TxSignatureRequestRepository implements ITxSignatureRequestReposito
     }
 
     throw new TxSignatureRequestError(e, type);
+  }
+}
+
+function parseTransactionJson(transactionJson: IPrepareSignatureRequestParams['transactionJson']) {
+  try {
+    return Transaction.fromJSON(transactionJson);
+  } catch {
+    throw new InvalidTransactionJsonError(undefined, 'malformed');
   }
 }

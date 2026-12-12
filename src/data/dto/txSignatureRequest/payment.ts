@@ -2,11 +2,11 @@ import { AmountDecimal } from '../../../utils/decimal';
 import { Transaction, TransactionEntryPointEnum, TypeID } from 'casper-js-sdk';
 import {
   CasperNetwork,
+  casperChainNameToCasperNetwork,
   CSPR_COIN,
   ITxSignatureRequestPayment,
   NATIVE_TRANSFER_GAS_LIMIT,
 } from '../../../domain';
-import { Maybe } from '../../../typings';
 import { formatTokenBalance, getDecimalTokenBalance } from '../../../utils';
 import { getCsprFiatAmount } from '../common';
 import { isUnambiguousTransaction } from './common';
@@ -16,13 +16,12 @@ const UNREADABLE: ITxSignatureRequestPayment = { kind: 'unknown', reason: 'unrea
 /**
  * Payment of `tx`; never throws. Without standard payment it is unknown (`customPayment`). A
  * Deploy's gas limit is read exactly from its payment `amount` argument; a native transfer's is the
- * mainnet/testnet transfer cost whatever payment it states, flat for a TransactionV1, and unknown
- * on any other network.
+ * transfer cost of chain `casper` or `casper-test` whatever payment it states, flat for a
+ * TransactionV1, and unknown on any other chain name.
  */
 export function getTxSignatureRequestPayment(
   tx: Transaction,
   csprFiatRate: string,
-  network: Maybe<CasperNetwork>,
 ): ITxSignatureRequestPayment {
   if (!isUnambiguousTransaction(tx)) {
     return UNREADABLE;
@@ -57,6 +56,8 @@ export function getTxSignatureRequestPayment(
   const deploy = tx.getDeploy();
 
   if (tx.entryPoint.type === TransactionEntryPointEnum.Transfer && tx.target.native) {
+    const network = (casperChainNameToCasperNetwork as Record<string, CasperNetwork>)[tx.chainName];
+
     if (network !== 'mainnet' && network !== 'testnet') {
       return UNREADABLE;
     }
@@ -101,6 +102,7 @@ function amountPayment(
     decimals: CSPR_COIN.decimals,
     symbol: CSPR_COIN.symbol,
     gasPriceTolerance,
+    gasPriceMultiplier,
     gasLimit,
   };
 }

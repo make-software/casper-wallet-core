@@ -22,19 +22,14 @@ import {
 } from 'casper-js-sdk';
 
 import { getCsprFiatAmount } from '../common';
-import { CasperNetwork } from '../../../domain';
-import { Maybe } from '../../../typings';
 import { getTxSignatureRequestPayment } from './payment';
 
 const SENDER = PublicKey.fromHex('01' + '11'.repeat(32));
 const SESSION_WASM = new Uint8Array([0, 97, 115, 109]);
 const UNREADABLE = { kind: 'unknown', reason: 'unreadableAmount' };
 
-const paymentOf = (
-  tx: Transaction,
-  csprFiatRate: string,
-  network: Maybe<CasperNetwork> = 'testnet',
-) => getTxSignatureRequestPayment(tx, csprFiatRate, network);
+const paymentOf = (tx: Transaction, csprFiatRate: string) =>
+  getTxSignatureRequestPayment(tx, csprFiatRate);
 
 const v1With = (pricingMode: PricingMode): Transaction => {
   const base = new ContractCallBuilder()
@@ -113,6 +108,7 @@ describe('getTxSignatureRequestPayment — TransactionV1', () => {
       decimals: 9,
       symbol: 'CSPR',
       gasPriceTolerance: 2,
+      gasPriceMultiplier: 2,
       gasLimit: '2500000000',
     });
   });
@@ -216,6 +212,7 @@ describe('getTxSignatureRequestPayment — native transfer', () => {
       decimals: 9,
       symbol: 'CSPR',
       gasPriceTolerance: 3,
+      gasPriceMultiplier: 1,
       gasLimit: '100000000',
     });
   });
@@ -266,7 +263,12 @@ describe('getTxSignatureRequestPayment — native transfer', () => {
       '0',
     );
 
-    expect(payment).toMatchObject({ kind: 'amount', gasLimit: '100000000', amount: '200000000' });
+    expect(payment).toMatchObject({
+      kind: 'amount',
+      gasLimit: '100000000',
+      gasPriceMultiplier: 2,
+      amount: '200000000',
+    });
   });
 
   it('keeps the stated payment of a native call that is not a transfer', () => {
@@ -308,32 +310,36 @@ describe('getTxSignatureRequestPayment — native transfer', () => {
     );
   });
 
-  it('charges a native transfer the network transfer cost on mainnet', () => {
-    const tx = new NativeTransferBuilder()
+  const nativeTransferOn = (chainName: string) =>
+    new NativeTransferBuilder()
       .from(SENDER)
       .target(SENDER)
       .amount('2500000000')
-      .chainName('casper')
-      .payment(1, 1)
+      .chainName(chainName)
+      .payment(100_000_000, 1)
       .build();
 
-    expect(paymentOf(tx, '0', 'mainnet')).toMatchObject({ kind: 'amount', gasLimit: '100000000' });
-  });
-
-  it.each(['devnet', 'integration', null] as const)(
-    'shows a native transfer on %s as unknown',
-    network => {
-      const tx = new NativeTransferBuilder()
-        .from(SENDER)
-        .target(SENDER)
-        .amount('2500000000')
-        .chainName('casper-net-1')
-        .payment(100_000_000, 1)
-        .build();
-
-      expect(paymentOf(tx, '0', network)).toEqual(UNREADABLE);
+  it.each(['casper', 'casper-test'])(
+    'charges a native transfer on chain %s the network transfer cost',
+    chainName => {
+      expect(paymentOf(nativeTransferOn(chainName), '0')).toMatchObject({
+        kind: 'amount',
+        gasLimit: '100000000',
+      });
     },
   );
+
+  it.each([
+    'mainnet',
+    'testnet',
+    'casper:casper',
+    'evil:casper-test',
+    'dev-net',
+    'integration-test',
+    'casper-net-1',
+  ])('shows a native transfer on chain %s as unknown', chainName => {
+    expect(paymentOf(nativeTransferOn(chainName), '0')).toEqual(UNREADABLE);
+  });
 });
 
 describe('getTxSignatureRequestPayment — Deploy', () => {
@@ -347,6 +353,7 @@ describe('getTxSignatureRequestPayment — Deploy', () => {
       kind: 'amount',
       gasLimit: '2500000000',
       gasPriceTolerance: 3,
+      gasPriceMultiplier: 3,
       amount: '7500000000',
       formattedDecimalAmount: '7.5',
     });
