@@ -26,9 +26,11 @@ import {
   AccountIdentifier,
   StateGetAccountInfo,
   Conversions,
+  EntryPointType,
 } from 'casper-js-sdk';
 import { IOdraWasmProxyCloud } from './types';
 import { getCasperNetworkByChainName } from '../../../utils';
+import { getTxTargetEntryPointType } from '../../../utils/casperSdk/entry-point-type';
 import {
   checkIsWasmProxyTx,
   getAccountHashesFromTxSignatureRequest,
@@ -139,25 +141,24 @@ export class TxSignatureRequestRepository implements ITxSignatureRequestReposito
       } catch {}
 
       try {
-        const handler = new HttpHandler(this._grpcUrl[network], 'fetch');
-
-        if (this._httpAuthorizationHeader) {
-          handler.setCustomHeaders({
-            Authorization: this._httpAuthorizationHeader,
-          });
-        }
-
-        if (withProxyHeader) {
-          handler.setReferrer(CSPR_API_PROXY_HEADERS.Referer);
-        }
-
-        const rpcClient = new RpcClient(handler);
+        const rpcClient = this._createRpcClient(network, withProxyHeader);
 
         rpcSenderAccountInfo = await rpcClient.getAccountInfo(
           null,
           new AccountIdentifier(undefined, tx.initiatorAddr.publicKey),
         );
       } catch {}
+
+      let targetEntryPointType: EntryPointType | null = null;
+
+      if (tx.target.stored) {
+        try {
+          targetEntryPointType = await getTxTargetEntryPointType(
+            tx,
+            this._createRpcClient(network, withProxyHeader),
+          );
+        } catch {}
+      }
 
       return new TxSignatureRequestDto({
         tx,
@@ -169,6 +170,7 @@ export class TxSignatureRequestRepository implements ITxSignatureRequestReposito
         collectionContractPackage,
         rpcAccountInfo: rpcSenderAccountInfo,
         isWasmProxyOnApi,
+        targetEntryPointType,
       });
     } catch (e) {
       if (isError(e)) {
@@ -179,6 +181,20 @@ export class TxSignatureRequestRepository implements ITxSignatureRequestReposito
 
       this._processError(e, 'invalidSignatureRequest');
     }
+  }
+
+  private _createRpcClient(network: CasperNetwork, withProxyHeader: boolean): RpcClient {
+    const handler = new HttpHandler(this._grpcUrl[network], 'fetch');
+
+    if (this._httpAuthorizationHeader) {
+      handler.setCustomHeaders({ Authorization: this._httpAuthorizationHeader });
+    }
+
+    if (withProxyHeader) {
+      handler.setReferrer(CSPR_API_PROXY_HEADERS.Referer);
+    }
+
+    return new RpcClient(handler);
   }
 
   private async _processContractPackage(
@@ -278,19 +294,7 @@ export class TxSignatureRequestRepository implements ITxSignatureRequestReposito
         return null;
       }
 
-      const handler = new HttpHandler(this._grpcUrl[network], 'fetch');
-
-      if (this._httpAuthorizationHeader) {
-        handler.setCustomHeaders({
-          Authorization: this._httpAuthorizationHeader,
-        });
-      }
-
-      if (withProxyHeader) {
-        handler.setReferrer(CSPR_API_PROXY_HEADERS.Referer);
-      }
-
-      const rpcClient = new RpcClient(handler);
+      const rpcClient = this._createRpcClient(network, withProxyHeader);
 
       const contractKey = `hash-${contractHash}`;
       const result = await rpcClient.getStateItem(null, contractKey, []);
