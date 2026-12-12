@@ -10,13 +10,17 @@ import {
   Args,
   CLValue,
   ContractCallBuilder,
+  ContractHash,
   Conversions,
   Deploy,
   DeployHeader,
   ExecutableDeployItem,
   FixedMode,
   PublicKey,
+  StoredContractByHash,
   StoredContractByName,
+  StoredVersionedContractByHash,
+  StoredVersionedContractByName,
   Transaction,
   TransactionV1,
   TransactionV1Payload,
@@ -156,6 +160,57 @@ describe('TxSignatureRequestRepository', () => {
 
     it('rejects a Deploy whose session sets both wasm and a Transfer', async () => {
       const session = wasm();
+      session.transfer = TransferDeployItem.newTransfer('5', sender, undefined, 1);
+
+      await expect(
+        prepare(deployJson(ExecutableDeployItem.standardPayment('1000000000000'), session)),
+      ).rejects.toBeInstanceOf(InvalidTransactionJsonError);
+    });
+
+    it.each([
+      [
+        'StoredContractByHash',
+        (item: ExecutableDeployItem) => {
+          item.storedContractByHash = new StoredContractByHash(
+            ContractHash.newContract('aa'.repeat(32)),
+            'transfer',
+            Args.fromMap({}),
+          );
+        },
+      ],
+      [
+        'StoredContractByName',
+        (item: ExecutableDeployItem) => {
+          item.storedContractByName = new StoredContractByName(
+            'token',
+            'transfer',
+            Args.fromMap({}),
+          );
+        },
+      ],
+      [
+        'StoredVersionedContractByHash',
+        (item: ExecutableDeployItem) => {
+          item.storedVersionedContractByHash = new StoredVersionedContractByHash(
+            ContractHash.newContract('aa'.repeat(32)),
+            'transfer',
+            Args.fromMap({}),
+          );
+        },
+      ],
+      [
+        'StoredVersionedContractByName',
+        (item: ExecutableDeployItem) => {
+          item.storedVersionedContractByName = new StoredVersionedContractByName(
+            'token',
+            'transfer',
+            Args.fromMap({}),
+          );
+        },
+      ],
+    ])('rejects a Deploy whose session sets both %s and a Transfer', async (_, setStored) => {
+      const session = new ExecutableDeployItem();
+      setStored(session);
       session.transfer = TransferDeployItem.newTransfer('5', sender, undefined, 1);
 
       await expect(

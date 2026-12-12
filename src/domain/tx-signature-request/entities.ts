@@ -261,8 +261,9 @@ export type ITxSignatureRequestPayment =
 
 /**
  * Payment limited to a known amount: the gas limit, charged in motes at the era gas price.
- * `amount` is that limit as motes at gas price 1; the `max*` fields are `amount × gasPriceTolerance`,
- * the most the signature authorises.
+ * `amount` is that limit as motes at gas price 1; the `max*` fields are the most the signature
+ * authorises: `amount × gasPriceTolerance`, or `amount` for a TransactionV1 native transfer,
+ * which the network charges at a flat cost.
  */
 export interface ITxSignatureRequestAmountPayment extends Pick<
   INativeCsprDeploy,

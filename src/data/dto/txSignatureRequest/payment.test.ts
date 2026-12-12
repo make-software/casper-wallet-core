@@ -201,7 +201,7 @@ describe('getTxSignatureRequestPayment — TransactionV1', () => {
 });
 
 describe('getTxSignatureRequestPayment — native transfer', () => {
-  it('charges a TransactionV1 native transfer the network transfer cost, not its stated payment', () => {
+  it('charges a TransactionV1 native transfer the flat network transfer cost, whatever its gas price tolerance', () => {
     const tx = new NativeTransferBuilder()
       .from(SENDER)
       .target(SENDER)
@@ -210,12 +210,41 @@ describe('getTxSignatureRequestPayment — native transfer', () => {
       .payment(1, 3)
       .build();
 
-    expect(paymentOf(tx, '0')).toMatchObject({
+    expect(paymentOf(tx, '0.05')).toEqual({
       kind: 'amount',
       amount: '100000000',
+      decimalAmount: '0.1',
+      formattedDecimalAmount: '0.1',
+      fiatAmount: getCsprFiatAmount('100000000', '0.05'),
+      decimals: 9,
+      symbol: 'CSPR',
       gasPriceTolerance: 3,
-      maxAmount: '300000000',
+      maxAmount: '100000000',
+      maxDecimalAmount: '0.1',
+      formattedMaxDecimalAmount: '0.1',
+      maxFiatAmount: getCsprFiatAmount('100000000', '0.05'),
     });
+  });
+
+  it('shows a TransactionV1 native transfer with a gas price tolerance of 0 as unknown', () => {
+    const tx = new NativeTransferBuilder()
+      .from(SENDER)
+      .target(SENDER)
+      .amount('2500000000')
+      .chainName('casper-test')
+      .payment(100_000_000, 0)
+      .build();
+
+    expect(paymentOf(tx, '0')).toEqual(UNREADABLE);
+  });
+
+  it('shows a Deploy transfer with a header gas price of 0 as unknown', () => {
+    const transfer = new ExecutableDeployItem();
+    transfer.transfer = TransferDeployItem.newTransfer('2500000000', SENDER, undefined, 1);
+
+    expect(
+      paymentOf(deployWith(ExecutableDeployItem.standardPayment('7'), 0, transfer), '0'),
+    ).toEqual(UNREADABLE);
   });
 
   it('shows a TransactionV1 native transfer with standard_payment false as custom payment', () => {

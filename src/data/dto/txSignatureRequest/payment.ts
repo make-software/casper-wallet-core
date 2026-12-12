@@ -16,7 +16,8 @@ const UNREADABLE: ITxSignatureRequestPayment = { kind: 'unknown', reason: 'unrea
 /**
  * Payment of `tx`; never throws. Without standard payment it is unknown (`customPayment`). A
  * Deploy's amount is read exactly from its payment `amount` argument; a native transfer's is the
- * mainnet/testnet transfer cost whatever payment it states, and unknown on any other network.
+ * mainnet/testnet transfer cost whatever payment it states, flat for a TransactionV1, and unknown
+ * on any other network.
  */
 export function getTxSignatureRequestPayment(
   tx: Transaction,
@@ -53,13 +54,20 @@ export function getTxSignatureRequestPayment(
     return UNREADABLE;
   }
 
-  if (tx.entryPoint.type === TransactionEntryPointEnum.Transfer && tx.target.native) {
-    return network === 'mainnet' || network === 'testnet'
-      ? amountPayment(NATIVE_TRANSFER_GAS_LIMIT, paymentLimited.gasPriceTolerance, csprFiatRate)
-      : UNREADABLE;
-  }
-
   const deploy = tx.getDeploy();
+
+  if (tx.entryPoint.type === TransactionEntryPointEnum.Transfer && tx.target.native) {
+    if (network !== 'mainnet' && network !== 'testnet') {
+      return UNREADABLE;
+    }
+
+    return amountPayment(
+      NATIVE_TRANSFER_GAS_LIMIT,
+      paymentLimited.gasPriceTolerance,
+      csprFiatRate,
+      deploy ? paymentLimited.gasPriceTolerance : 1,
+    );
+  }
 
   if (deploy) {
     const amount = deploy.payment.getArgs().getByName('amount');
@@ -80,8 +88,9 @@ function amountPayment(
   motes: string,
   gasPriceTolerance: number,
   csprFiatRate: string,
+  gasPriceMultiplier = gasPriceTolerance,
 ): ITxSignatureRequestPayment {
-  const maxMotes = new AmountDecimal(motes).mul(gasPriceTolerance).toFixed(0);
+  const maxMotes = new AmountDecimal(motes).mul(gasPriceMultiplier).toFixed(0);
 
   return {
     kind: 'amount',

@@ -19,8 +19,9 @@ Render the fee from `payment.kind`.
   amount (`kind: 'unknown'`; `reason: 'customPayment'` for a Deploy with payment code,
   `'unreadableAmount'` otherwise). Render the fee from `payment.kind`.
 - The `amount` payment gains `maxAmount`, `maxDecimalAmount`, `formattedMaxDecimalAmount` and
-  `maxFiatAmount`: `amount × gasPriceTolerance`. The amount is a gas limit charged at the era gas
-  price, which can rise up to the tolerance, so this is the most the signature authorises.
+  `maxFiatAmount`: `amount × gasPriceTolerance` (`amount` for a TransactionV1 native transfer).
+  The amount is a gas limit charged at the era gas price, which can rise up to the tolerance, so
+  this is the most the signature authorises.
 
 ### Changed
 
@@ -38,8 +39,10 @@ Render the fee from `payment.kind`.
 - A Deploy's standard payment is read exactly from its `amount` argument, also above 2^53 motes;
   a missing or non-U512 `amount` is unknown, not `0`.
 - A native CSPR transfer with standard payment on mainnet or testnet is charged the network
-  transfer cost (`NATIVE_TRANSFER_GAS_LIMIT`, 0.1 CSPR at gas price 1), not the payment it states:
-  the node charges that cost instead. On any other network it has no known amount
+  transfer cost (`NATIVE_TRANSFER_GAS_LIMIT`, 0.1 CSPR), not the payment it states: the node
+  charges that cost instead. A TransactionV1 transfer pays it flat, so its maximum fee is `amount`
+  whatever its gas price tolerance; a Deploy transfer pays it at the gas price, so its maximum is
+  `amount × gasPriceTolerance`. On any other network it has no known amount
   (`reason: 'unreadableAmount'`).
 - A TransactionV1 PaymentLimited amount of `0` is a known `'0'` (it was `'N/A'`).
 - A pricing mode with more than one variant set (for example PaymentLimited and Fixed) is
