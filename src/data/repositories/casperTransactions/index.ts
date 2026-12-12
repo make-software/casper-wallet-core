@@ -1,4 +1,4 @@
-import { RpcClient, Transaction } from 'casper-js-sdk';
+import { EntryPointType, RpcClient, Transaction } from 'casper-js-sdk';
 import { isBefore, sub } from 'date-fns';
 import {
   AlreadySignedError,
@@ -20,10 +20,12 @@ import {
   ISignTransactionResponse,
   ILogger,
   LedgerError,
+  TransferEntryPointError,
 } from '../../../domain';
 import { getBlockchainAmount } from '../../../utils/common';
 import { isTransactionSignedBy } from '../../../utils/transactions';
 import { createCasperRpcClient } from '../../../utils/casperSdk/rpcClient';
+import { getTxTargetEntryPointType } from '../../../utils/casperSdk/entry-point-type';
 import {
   buildAuctionManagerTransactions,
   buildCep18TransferTransactions,
@@ -115,6 +117,10 @@ export class CasperTransactionsRepository implements ICasperTransactionsReposito
             casperNetworkApiVersion,
           );
 
+      if (!token.isNative) {
+        await this._assertTransferEntryPoint(built, network, 'sendTokenTransfer');
+      }
+
       return await this._signAndSubmit(built, params);
     } catch (e) {
       this._processError(e, 'sendTokenTransfer');
@@ -141,6 +147,8 @@ export class CasperTransactionsRepository implements ICasperTransactionsReposito
         },
         casperNetworkApiVersion,
       );
+
+      await this._assertTransferEntryPoint(built, network, 'sendNftTransfer');
 
       return await this._signAndSubmit(built, params);
     } catch (e) {
@@ -278,6 +286,24 @@ export class CasperTransactionsRepository implements ICasperTransactionsReposito
       return await signer.signMessage(message);
     } catch (e) {
       this._processError(e, 'signMessage');
+    }
+  }
+
+  private async _assertTransferEntryPoint(
+    built: IBuiltCasperTransaction,
+    network: CasperNetwork,
+    type: 'sendTokenTransfer' | 'sendNftTransfer',
+  ): Promise<void> {
+    const rpcClient = this._createRpcClient(network);
+    const forms = [built.transaction, Transaction.fromDeploy(built.fallbackDeploy)];
+    const types = await Promise.all(forms.map(tx => getTxTargetEntryPointType(tx, rpcClient)));
+
+    if (types.some(t => t === EntryPointType.Caller || t === EntryPointType.Session)) {
+      throw new TransferEntryPointError('callerEntryPoint', type);
+    }
+
+    if (types.some(t => t == null)) {
+      throw new TransferEntryPointError('unverifiedEntryPoint', type);
     }
   }
 

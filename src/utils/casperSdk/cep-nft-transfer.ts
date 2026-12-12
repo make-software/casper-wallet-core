@@ -107,7 +107,7 @@ export const makeNftTransferDeploy = ({
 
   session.storedVersionedContractByHash = new StoredVersionedContractByHash(
     ContractHash.newContract(contractPackageHash),
-    'transfer',
+    nftStandard === NFTTokenStandard.CEP95 ? 'transfer_from' : 'transfer',
     args,
   );
 

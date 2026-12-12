@@ -1,4 +1,4 @@
-import { DomainError, IDomainError } from '../common';
+import { DomainError, EntryPointAuthorityReason, IDomainError } from '../common';
 import type { ICasperTransactionsRepository } from './repository';
 
 export type CasperTransactionsErrorType = keyof ICasperTransactionsRepository | 'signature';
@@ -40,5 +40,25 @@ export class EmptySignatureError extends CasperTransactionsError {
 export class KeyPairMismatchError extends CasperTransactionsError {
   constructor() {
     super(new Error('errors:key-pair-mismatch'), 'signature');
+  }
+}
+
+/**
+ * A token or NFT transfer would call an entry point that runs with the sender's authority (`Caller`,
+ * `Session` in 1.x), or whose type could not be read. Raised before signing.
+ */
+export class TransferEntryPointError extends CasperTransactionsError {
+  constructor(
+    readonly reason: EntryPointAuthorityReason,
+    type: 'sendTokenTransfer' | 'sendNftTransfer',
+  ) {
+    super(
+      new Error(
+        reason === 'callerEntryPoint'
+          ? 'errors:caller-entry-point'
+          : 'errors:unverified-entry-point',
+      ),
+      type,
+    );
   }
 }

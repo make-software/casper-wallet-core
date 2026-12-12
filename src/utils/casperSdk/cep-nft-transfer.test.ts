@@ -128,3 +128,23 @@ describe('NftStandardToSdkStandardMap', () => {
     });
   });
 });
+
+describe('makeNftTransferDeploy entry point', () => {
+  const BASE_PARAMS = {
+    contractPackageHash: CONTRACT_PACKAGE_HASH,
+    senderPublicKeyHex: SENDER,
+    recipientPublicKeyHex: RECIPIENT,
+    paymentAmount: '4000000000',
+    tokenId: '7',
+  };
+
+  it.each([
+    [NFTTokenStandard.CEP95, 'transfer_from'],
+    [NFTTokenStandard.CEP78, 'transfer'],
+    [NFTTokenStandard.CEP47, 'transfer'],
+  ])('calls %s with %s', (nftStandard, entryPoint) => {
+    const deploy = makeNftTransferDeploy({ ...BASE_PARAMS, nftStandard });
+
+    expect(deploy.session.storedVersionedContractByHash?.entryPoint).toBe(entryPoint);
+  });
+});

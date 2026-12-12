@@ -1,5 +1,6 @@
 import {
   Conversions,
+  EntryPointType,
   KeyAlgorithm,
   makeCsprTransferDeploy,
   PrivateKey,
@@ -17,10 +18,12 @@ import {
   IToken,
   LedgerError,
   LedgerEventStatus,
+  TransferEntryPointError,
 } from '../../../domain';
 import { TokenDto } from '../../dto/tokens';
 import { createLedgerSigner, createPrivateKeySigner } from '../../signers';
 import * as txBuildersModule from '../../../utils/casperSdk/tx-builders';
+import * as entryPointTypeModule from '../../../utils/casperSdk/entry-point-type';
 import { CasperTransactionsRepository } from './index';
 
 const mockGetStatus = jest.fn();
@@ -117,6 +120,12 @@ const nftFixture = (tokenIdType: INft['tokenIdType']): INft => ({
   previewUrl: null,
   proxyPreviewUrl: null,
   timestamp: '2026-01-01T00:00:00.000Z',
+});
+
+beforeEach(() => {
+  jest
+    .spyOn(entryPointTypeModule, 'getTxTargetEntryPointType')
+    .mockResolvedValue(EntryPointType.Called);
 });
 
 describe('CasperTransactionsRepository rpc plumbing', () => {
@@ -769,5 +778,114 @@ describe('sendDexTransaction', () => {
         signer,
       }),
     ).rejects.toMatchObject({ name: 'CasperTransactionsError', type: 'sendDexTransaction' });
+  });
+});
+
+describe('transfer entry point guard', () => {
+  const sendCep18 = (signer: ICasperSigner) =>
+    new CasperTransactionsRepository(GrpcUrl).sendTokenTransfer({
+      token: cep18Token,
+      network: 'testnet',
+      casperNetworkApiVersion: '2.0.0',
+      toPublicKeyHex: recipient,
+      amount: '1.5',
+      paymentAmount: '2.5',
+      signer,
+    });
+
+  const sendNft = (signer: ICasperSigner) =>
+    new CasperTransactionsRepository(GrpcUrl).sendNftTransfer({
+      nft: nftFixture('uint'),
+      network: 'testnet',
+      casperNetworkApiVersion: '2.0.0',
+      toPublicKeyHex: recipient,
+      paymentAmount: '2.5',
+      signer,
+    });
+
+  beforeEach(() => {
+    mockGetStatus.mockResolvedValue(nodeStatus('2026-01-01T00:00:00.000Z'));
+    mockPutTransaction.mockResolvedValue({ transactionHash: { toHex: () => 'submitted' } });
+  });
+
+  it('checks both signable forms of a CEP-18 transfer and submits a Called entry point', async () => {
+    const resolver = jest.spyOn(entryPointTypeModule, 'getTxTargetEntryPointType');
+    const { signer } = makeFakeSigner(sender);
+
+    await expect(sendCep18(signer)).resolves.toBe('submitted');
+    expect(resolver).toHaveBeenCalledTimes(2);
+    for (const [tx] of resolver.mock.calls) {
+      expect(tx.entryPoint.customEntryPoint).toBe('transfer');
+      expect(tx.target.stored?.id?.byPackageHash?.addr.toHex()).toBe(CONTRACT_PACKAGE_HASH);
+    }
+  });
+
+  it.each([
+    [EntryPointType.Caller, 'callerEntryPoint', 'errors:caller-entry-point'],
+    [EntryPointType.Session, 'callerEntryPoint', 'errors:caller-entry-point'],
+    [null, 'unverifiedEntryPoint', 'errors:unverified-entry-point'],
+  ])(
+    'refuses a CEP-18 transfer to a %s entry point before signing',
+    async (resolved, reason, message) => {
+      jest.spyOn(entryPointTypeModule, 'getTxTargetEntryPointType').mockResolvedValue(resolved);
+      const { signer } = makeFakeSigner(sender);
+
+      const rejection = sendCep18(signer);
+
+      await expect(rejection).rejects.toBeInstanceOf(TransferEntryPointError);
+      await expect(rejection).rejects.toMatchObject({ reason, message, type: 'sendTokenTransfer' });
+      expect(signer.getSignedTransaction).not.toHaveBeenCalled();
+      expect(mockPutTransaction).not.toHaveBeenCalled();
+      expect(mockPutDeploy).not.toHaveBeenCalled();
+    },
+  );
+
+  it('refuses when only the fallback Deploy calls a Caller entry point', async () => {
+    jest
+      .spyOn(entryPointTypeModule, 'getTxTargetEntryPointType')
+      .mockImplementation(async tx =>
+        tx.getDeploy() ? EntryPointType.Caller : EntryPointType.Called,
+      );
+    const { signer } = makeFakeSigner(sender);
+
+    await expect(sendCep18(signer)).rejects.toMatchObject({ reason: 'callerEntryPoint' });
+    expect(signer.getSignedTransaction).not.toHaveBeenCalled();
+  });
+
+  it('does not look up a native CSPR transfer', async () => {
+    const resolver = jest.spyOn(entryPointTypeModule, 'getTxTargetEntryPointType');
+    const { signer } = makeFakeSigner(sender);
+
+    await expect(
+      new CasperTransactionsRepository(GrpcUrl).sendTokenTransfer({
+        token: { ...CSPR_COIN },
+        network: 'testnet',
+        casperNetworkApiVersion: '2.0.0',
+        toPublicKeyHex: recipient,
+        amount: '2.5',
+        paymentAmount: '0.1',
+        signer,
+      }),
+    ).resolves.toBe('submitted');
+    expect(resolver).not.toHaveBeenCalled();
+  });
+
+  it('submits an NFT transfer to a Called entry point', async () => {
+    const { signer } = makeFakeSigner(sender);
+
+    await expect(sendNft(signer)).resolves.toBe('submitted');
+  });
+
+  it('refuses an NFT transfer to a Caller entry point before signing', async () => {
+    jest
+      .spyOn(entryPointTypeModule, 'getTxTargetEntryPointType')
+      .mockResolvedValue(EntryPointType.Caller);
+    const { signer } = makeFakeSigner(sender);
+
+    await expect(sendNft(signer)).rejects.toMatchObject({
+      reason: 'callerEntryPoint',
+      type: 'sendNftTransfer',
+    });
+    expect(signer.getSignedTransaction).not.toHaveBeenCalled();
   });
 });

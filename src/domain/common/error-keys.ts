@@ -5,6 +5,7 @@
  */
 export const CORE_ERROR_MESSAGE_KEYS = [
   'errors:already-signed',
+  'errors:caller-entry-point',
   'errors:cancel-request-error',
   'errors:client-validation',
   'errors:connection-error',
@@ -33,6 +34,7 @@ export const CORE_ERROR_MESSAGE_KEYS = [
   'errors:unauthorized',
   'errors:unexpected',
   'errors:unexpected-http',
+  'errors:unverified-entry-point',
 ] as const;
 
 export type CoreErrorMessageKey = (typeof CORE_ERROR_MESSAGE_KEYS)[number];

@@ -4,6 +4,7 @@ import {
   EmptySignatureError,
   isCasperTransactionsError,
   KeyPairMismatchError,
+  TransferEntryPointError,
 } from './errors';
 
 describe('CasperTransactionsError', () => {
@@ -62,5 +63,18 @@ describe('CasperTransactionsError', () => {
 
   it('subclasses keep their exact message keys', () => {
     expect(new KeyPairMismatchError().message).toBe('errors:key-pair-mismatch');
+  });
+});
+
+describe('TransferEntryPointError', () => {
+  it.each([
+    ['callerEntryPoint', 'errors:caller-entry-point'],
+    ['unverifiedEntryPoint', 'errors:unverified-entry-point'],
+  ] as const)('carries %s with its message key', (reason, message) => {
+    const error = new TransferEntryPointError(reason, 'sendNftTransfer');
+
+    expect(error).toBeInstanceOf(CasperTransactionsError);
+    expect(isCasperTransactionsError(error)).toBe(true);
+    expect(error).toMatchObject({ reason, type: 'sendNftTransfer', message });
   });
 });
