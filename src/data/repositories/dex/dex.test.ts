@@ -294,7 +294,12 @@ describe('DexContractRepository', () => {
       expect(result.kind).toBe('approve');
       expect(result.transaction).toBeDefined();
       expect(resolver).toHaveBeenCalledTimes(1);
-      expect(resolver).toHaveBeenCalledWith(CONTRACT_PACKAGE_HASH, 'approve', expect.anything());
+      expect(resolver).toHaveBeenCalledWith(
+        CONTRACT_PACKAGE_HASH,
+        'approve',
+        expect.anything(),
+        expect.anything(),
+      );
       const target = result.transaction?.target.stored?.id.byPackageHash;
       expect(target?.addr.toHex()).toBe(CONTRACT_PACKAGE_HASH);
       expect(target?.version).toBe(7);
@@ -309,7 +314,12 @@ describe('DexContractRepository', () => {
       expect(result.kind).toBe('approve');
       expect(result.deploy).toBeDefined();
       expect(resolver).toHaveBeenCalledTimes(1);
-      expect(resolver).toHaveBeenCalledWith(CONTRACT_PACKAGE_HASH, 'approve', expect.anything());
+      expect(resolver).toHaveBeenCalledWith(
+        CONTRACT_PACKAGE_HASH,
+        'approve',
+        expect.anything(),
+        expect.anything(),
+      );
       expect(result.deploy?.session.storedVersionedContractByHash?.version).toBe(7);
     });
 
@@ -323,7 +333,12 @@ describe('DexContractRepository', () => {
         useTransactionV1: true,
       });
 
-      expect(resolver).toHaveBeenCalledWith(CONTRACT_PACKAGE_HASH, 'approve', expect.anything());
+      expect(resolver).toHaveBeenCalledWith(
+        CONTRACT_PACKAGE_HASH,
+        'approve',
+        expect.anything(),
+        expect.anything(),
+      );
       expect(result.transaction?.target.stored?.id.byPackageHash?.version).toBe(7);
     });
 
@@ -342,6 +357,19 @@ describe('DexContractRepository', () => {
         message,
         type: 'buildApprovalTransaction',
       });
+    });
+
+    it('reuses one entry point cache per network', async () => {
+      const { repo, resolver } = setup(EntryPointType.Called);
+
+      await repo.buildApprovalTransaction(approvalParams(true));
+      await repo.buildApprovalTransaction(approvalParams(false));
+      await repo.buildApprovalTransaction({ ...approvalParams(true), network: 'testnet' });
+
+      const [first, second, testnet] = resolver.mock.calls.map(call => call[3]);
+      expect(first).toBeDefined();
+      expect(second).toBe(first);
+      expect(testnet).not.toBe(first);
     });
 
     it('fails an approval with a plain DexError when the node is unreachable', async () => {

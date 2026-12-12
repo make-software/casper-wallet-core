@@ -1,3 +1,4 @@
+import { LRUCache } from 'lru-cache';
 import {
   type Contract,
   type ContractPackage,
@@ -19,6 +20,24 @@ export interface IResolvedPackageEntryPoint {
 }
 
 /**
+ * Entry point types of contract versions by address. A version's entry points never change once
+ * stored, so an entry never goes stale; the package is still read on every call.
+ */
+export type ContractEntryPointCache = LRUCache<string, ReadonlyMap<string, EntryPointType>>;
+
+/** One {@link ContractEntryPointCache} per network, created on first use. */
+export const createContractEntryPointCaches = () => {
+  const caches = new Map<string, ContractEntryPointCache>();
+
+  return (network: string): ContractEntryPointCache => {
+    const cache = caches.get(network) ?? new LRUCache({ max: 500 });
+    caches.set(network, cache);
+
+    return cache;
+  };
+};
+
+/**
  * Entry point type of the stored contract `tx` calls, read from the node's latest state, and the
  * package version it resolves to (`null` for a contract hash or name target): the pinned one, else
  * the highest enabled. `null` when `tx` calls no stored contract or the node's answer lacks a step;
@@ -27,6 +46,7 @@ export interface IResolvedPackageEntryPoint {
 export async function resolveTxTargetEntryPoint(
   tx: Transaction,
   rpcClient: RpcClient,
+  cache?: ContractEntryPointCache,
 ): Promise<{
   entryPointType: EntryPointType;
   packageVersion: {
@@ -42,9 +62,9 @@ export async function resolveTxTargetEntryPoint(
   }
 
   try {
-    const target = await readTarget(tx, rpcClient);
+    const target = await readTarget(tx, rpcClient, cache);
     const entryPointType =
-      target && (await readEntryPointType(target.source, entryPointName, rpcClient));
+      target && (await readEntryPoints(target.source, rpcClient, cache))?.get(entryPointName);
 
     if (!target || !entryPointType) {
       return null;
@@ -78,12 +98,13 @@ export async function resolvePackageEntryPoint(
   contractPackageHash: string,
   entryPointName: string,
   rpcClient: RpcClient,
+  cache?: ContractEntryPointCache,
 ): Promise<IResolvedPackageEntryPoint | null> {
   try {
     const contractPackage = await readPackage(contractPackageHash, rpcClient);
     const version = contractPackage && pickVersion(contractPackage, { protocolVersionMajor: null });
     const entryPointType =
-      version && (await readEntryPointType(version, entryPointName, rpcClient));
+      version && (await readEntryPoints(version, rpcClient, cache))?.get(entryPointName);
 
     return entryPointType
       ? {
@@ -124,7 +145,9 @@ interface IPackage {
   disabled: number[][];
 }
 
-type EntryPointSource = Contract | Pick<IPackageVersion, 'addrHex' | 'isEntity'>;
+type EntryPointMap = ReadonlyMap<string, EntryPointType>;
+
+type EntryPointSource = EntryPointMap | Pick<IPackageVersion, 'addrHex' | 'isEntity'>;
 
 interface ITarget {
   source: EntryPointSource;
@@ -181,55 +204,92 @@ async function readPackage(hashHex: string, rpcClient: RpcClient): Promise<IPack
   return json ? fromSmartContractJson(json) : null;
 }
 
-async function readEntryPointType(
-  source: EntryPointSource,
-  entryPointName: string,
-  rpcClient: RpcClient,
-): Promise<EntryPointType | null> {
-  if ('entryPoints' in source || !source.isEntity) {
-    const contract =
-      'entryPoints' in source
-        ? source
-        : (await queryOrNull(rpcClient, `hash-${source.addrHex}`))?.storedValue.contract;
+const entryPointsOf = (contract: Contract): EntryPointMap =>
+  new Map(contract.entryPoints.map(ep => [ep.name, ep.entryPoint.entryPointType]));
 
-    return (
-      contract?.entryPoints.find(ep => ep.name === entryPointName)?.entryPoint.entryPointType ??
-      null
-    );
+async function readEntryPoints(
+  source: EntryPointSource,
+  rpcClient: RpcClient,
+  cache?: ContractEntryPointCache,
+): Promise<EntryPointMap | null> {
+  if (!('addrHex' in source)) {
+    return source;
   }
 
-  const entity = await rpcClient
-    .getLatestEntity(
-      new EntityIdentifier(
-        undefined,
-        undefined,
-        EntityAddr.fromPrefixedString(`entity-contract-${source.addrHex}`),
-      ),
-    )
-    .catch(nullUnlessUnreachable);
-  const entryPoint = entity?.entity?.addressableEntity?.entryPoints?.find(
-    ep => ep.v1CasperVm?.name === entryPointName,
-  );
+  const { addrHex, isEntity } = source;
+  const cached = cache?.get(addrHex);
 
-  return entryPoint?.v1CasperVm?.entryPointType ?? null;
+  if (cached) {
+    return cached;
+  }
+
+  let entryPoints: EntryPointMap | null = null;
+
+  if (!isEntity) {
+    const contract = (await queryOrNull(rpcClient, `hash-${addrHex}`))?.storedValue.contract;
+    entryPoints = contract ? entryPointsOf(contract) : null;
+  } else {
+    const entity = await rpcClient
+      .getLatestEntity(
+        new EntityIdentifier(
+          undefined,
+          undefined,
+          EntityAddr.fromPrefixedString(`entity-contract-${addrHex}`),
+        ),
+      )
+      .catch(nullUnlessUnreachable);
+    const list = entity?.entity?.addressableEntity?.entryPoints;
+    entryPoints = list
+      ? new Map(
+          list
+            .filter(ep => ep.v1CasperVm)
+            .map(ep => [ep.v1CasperVm!.name, ep.v1CasperVm!.entryPointType]),
+        )
+      : null;
+  }
+
+  if (entryPoints) {
+    cache?.set(addrHex, entryPoints);
+  }
+
+  return entryPoints;
 }
 
-async function readTarget(tx: Transaction, rpcClient: RpcClient): Promise<ITarget | null> {
+async function readTarget(
+  tx: Transaction,
+  rpcClient: RpcClient,
+  cache?: ContractEntryPointCache,
+): Promise<ITarget | null> {
   const id = tx.target.stored!.id;
   const account =
     tx.initiatorAddr.publicKey?.accountHash().toHex() ?? tx.initiatorAddr.accountHash?.toHex();
   const named = async (name: string) =>
     account ? (await queryOrNull(rpcClient, `account-hash-${account}`, [name]))?.storedValue : null;
 
-  if (id.byHash || id.byName) {
-    const addrHex = id.byHash?.toHex();
-    const contract = addrHex
-      ? (await queryOrNull(rpcClient, `hash-${addrHex}`))?.storedValue.contract
-      : (await named(id.byName!))?.contract;
-    const source: EntryPointSource | null =
-      contract ?? (addrHex ? { addrHex, isEntity: true } : null);
+  if (id.byHash) {
+    const addrHex = id.byHash.toHex();
+    const cached = cache?.get(addrHex);
 
-    return source && { source, picked: null, latest: null };
+    if (cached) {
+      return { source: cached, picked: null, latest: null };
+    }
+
+    const contract = (await queryOrNull(rpcClient, `hash-${addrHex}`))?.storedValue.contract;
+
+    if (!contract) {
+      return { source: { addrHex, isEntity: true }, picked: null, latest: null };
+    }
+
+    const entryPoints = entryPointsOf(contract);
+    cache?.set(addrHex, entryPoints);
+
+    return { source: entryPoints, picked: null, latest: null };
+  }
+
+  if (id.byName) {
+    const contract = (await named(id.byName))?.contract;
+
+    return contract ? { source: entryPointsOf(contract), picked: null, latest: null } : null;
   }
 
   let contractPackage: IPackage | null = null;

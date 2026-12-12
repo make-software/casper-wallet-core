@@ -19,7 +19,11 @@ import {
   Transaction,
 } from 'casper-js-sdk';
 
-import { resolvePackageEntryPoint, resolveTxTargetEntryPoint } from './entry-point-type';
+import {
+  createContractEntryPointCaches,
+  resolvePackageEntryPoint,
+  resolveTxTargetEntryPoint,
+} from './entry-point-type';
 
 const getTxTargetEntryPointType = async (tx: Transaction, client: RpcClient) =>
   (await resolveTxTargetEntryPoint(tx, client))?.entryPointType ?? null;
@@ -613,5 +617,98 @@ describe('resolveTxTargetEntryPoint', () => {
         fakeNode({}).client,
       ),
     ).resolves.toBeNull();
+  });
+});
+
+describe('contract entry point cache', () => {
+  const freshCache = () => createContractEntryPointCaches()('testnet');
+
+  it('reads a version once and then only the package', async () => {
+    const node = fakeNode(TWO_VERSIONS);
+    const cache = freshCache();
+
+    await resolvePackageEntryPoint(PACKAGE, 'transfer', node.client, cache);
+    node.queries.length = 0;
+
+    await expect(
+      resolvePackageEntryPoint(PACKAGE, 'transfer', node.client, cache),
+    ).resolves.toEqual({
+      entryPointType: EntryPointType.Caller,
+      contractVersion: 2,
+      protocolVersionMajor: 2,
+    });
+    expect(node.queries).toEqual([at(`hash-${PACKAGE}`)]);
+  });
+
+  it('reads the new version when the package gains one', async () => {
+    const state: Record<string, unknown> = {
+      [at(`hash-${PACKAGE}`)]: contractPackage([[1, C1]]),
+      [at(`hash-${C1}`)]: contract([['transfer', 'Called']]),
+      [at(`hash-${C2}`)]: contract([['transfer', 'Caller']]),
+    };
+    const node = fakeNode(state);
+    const cache = freshCache();
+
+    await expect(
+      resolvePackageEntryPoint(PACKAGE, 'transfer', node.client, cache),
+    ).resolves.toMatchObject({ entryPointType: EntryPointType.Called, contractVersion: 1 });
+    state[at(`hash-${PACKAGE}`)] = contractPackage([
+      [1, C1],
+      [2, C2],
+    ]);
+
+    await expect(
+      resolvePackageEntryPoint(PACKAGE, 'transfer', node.client, cache),
+    ).resolves.toMatchObject({ entryPointType: EntryPointType.Caller, contractVersion: 2 });
+  });
+
+  it('does not remember a version it could not read', async () => {
+    const state: Record<string, unknown> = { [at(`hash-${PACKAGE}`)]: contractPackage([[1, C1]]) };
+    const node = fakeNode(state);
+    const cache = freshCache();
+
+    await expect(
+      resolvePackageEntryPoint(PACKAGE, 'transfer', node.client, cache),
+    ).resolves.toBeNull();
+    state[at(`hash-${C1}`)] = contract([['transfer', 'Called']]);
+
+    await expect(
+      resolvePackageEntryPoint(PACKAGE, 'transfer', node.client, cache),
+    ).resolves.toMatchObject({ entryPointType: EntryPointType.Called });
+  });
+
+  it('reads an entity once', async () => {
+    const node = fakeNode(ENTITY_VERSIONS);
+    const cache = freshCache();
+
+    await resolvePackageEntryPoint(AE_PACKAGE, 'transfer', node.client, cache);
+    node.queries.length = 0;
+
+    await expect(
+      resolvePackageEntryPoint(AE_PACKAGE, 'transfer', node.client, cache),
+    ).resolves.toMatchObject({ entryPointType: EntryPointType.Caller });
+    expect(node.queries).toEqual([at(`hash-${AE_PACKAGE}`), at(`package-${AE_PACKAGE}`)]);
+  });
+
+  it('answers a contract hash target from the cache without a query', async () => {
+    const node = fakeNode(TWO_VERSIONS);
+    const cache = freshCache();
+    const tx = call(b => b.byHash(C1));
+
+    await resolveTxTargetEntryPoint(tx, node.client, cache);
+    node.queries.length = 0;
+
+    await expect(resolveTxTargetEntryPoint(tx, node.client, cache)).resolves.toEqual({
+      entryPointType: EntryPointType.Called,
+      packageVersion: null,
+    });
+    expect(node.queries).toEqual([]);
+  });
+
+  it('keeps one cache per network', () => {
+    const caches = createContractEntryPointCaches();
+
+    expect(caches('testnet')).toBe(caches('testnet'));
+    expect(caches('testnet')).not.toBe(caches('mainnet'));
   });
 });

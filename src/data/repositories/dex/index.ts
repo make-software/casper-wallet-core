@@ -41,7 +41,10 @@ import {
   getDictionaryValue,
   keysToHex,
 } from '../../../utils/casperSdk/dex-contract';
-import { resolvePackageEntryPoint } from '../../../utils/casperSdk/entry-point-type';
+import {
+  createContractEntryPointCaches,
+  resolvePackageEntryPoint,
+} from '../../../utils/casperSdk/entry-point-type';
 import { createCasperRpcClient } from '../../../utils/casperSdk/rpcClient';
 import {
   calculateMaxAmountWithSlippage,
@@ -76,6 +79,8 @@ export class DexContractRepository implements IDexContractRepository {
   ) {}
 
   private _verifiedProxyWasm?: Uint8Array;
+
+  private _entryPointCache = createContractEntryPointCaches();
 
   async getAllowance(params: {
     network: CasperNetwork;
@@ -212,6 +217,7 @@ export class DexContractRepository implements IDexContractRepository {
       contractPackageHash.replace('hash-', ''),
       entryPoint,
       this._getClient(network),
+      this._entryPointCache(network),
     );
     const type = resolved?.entryPointType;
 

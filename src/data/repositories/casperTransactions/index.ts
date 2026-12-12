@@ -25,7 +25,10 @@ import {
 import { getBlockchainAmount } from '../../../utils/common';
 import { isTransactionSignedBy } from '../../../utils/transactions';
 import { createCasperRpcClient } from '../../../utils/casperSdk/rpcClient';
-import { resolvePackageEntryPoint } from '../../../utils/casperSdk/entry-point-type';
+import {
+  createContractEntryPointCaches,
+  resolvePackageEntryPoint,
+} from '../../../utils/casperSdk/entry-point-type';
 import {
   buildAuctionManagerTransactions,
   buildCep18TransferTransactions,
@@ -40,6 +43,8 @@ export class CasperTransactionsRepository implements ICasperTransactionsReposito
     private _rpcOptions: ICasperRpcOptions = {},
     private _log?: ILogger,
   ) {}
+
+  private _entryPointCache = createContractEntryPointCaches();
 
   async getNetworkApiVersion(network: CasperNetwork): Promise<string> {
     try {
@@ -310,6 +315,7 @@ export class CasperTransactionsRepository implements ICasperTransactionsReposito
       contractPackageHash,
       entryPoint,
       this._createRpcClient(network),
+      this._entryPointCache(network),
     );
     const type = resolved?.entryPointType;
 

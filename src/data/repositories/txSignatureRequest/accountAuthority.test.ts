@@ -65,6 +65,23 @@ describe('TxSignatureRequestRepository — account authority', () => {
     expect(resolver.mock.calls[0][0].entryPoint.customEntryPoint).toBe('do_something');
   });
 
+  it('reuses one entry point cache across requests on a network', async () => {
+    const resolver = jest
+      .spyOn(entryPointTypeModule, 'resolveTxTargetEntryPoint')
+      .mockResolvedValue({ entryPointType: EntryPointType.Called, packageVersion: null });
+    const repo = buildRepo();
+
+    for (let i = 0; i < 2; i++) {
+      await repo.prepareSignatureRequest({
+        transactionJson: fixture('unknown-contract'),
+        signingPublicKeyHex: SIGNING_KEY,
+      });
+    }
+
+    expect(resolver.mock.calls[0][2]).toBeDefined();
+    expect(resolver.mock.calls[1][2]).toBe(resolver.mock.calls[0][2]);
+  });
+
   it('still returns the request when the lookup rejects', async () => {
     jest
       .spyOn(entryPointTypeModule, 'resolveTxTargetEntryPoint')

@@ -819,7 +819,12 @@ describe('transfer entry point guard', () => {
     await expect(sendCep18(signer)).resolves.toBe('submitted');
 
     expect(resolver).toHaveBeenCalledTimes(1);
-    expect(resolver).toHaveBeenCalledWith(CONTRACT_PACKAGE_HASH, 'transfer', expect.anything());
+    expect(resolver).toHaveBeenCalledWith(
+      CONTRACT_PACKAGE_HASH,
+      'transfer',
+      expect.anything(),
+      expect.anything(),
+    );
     const [tx, options] = (signer.getSignedTransaction as jest.Mock).mock.calls[0];
     const target = tx.target.stored?.id.byPackageHash;
     expect(target.addr.toHex()).toBe(CONTRACT_PACKAGE_HASH);
@@ -873,6 +878,38 @@ describe('transfer entry point guard', () => {
     expect(mockPutDeploy).not.toHaveBeenCalled();
   });
 
+  it('reuses one entry point cache per network across token and NFT sends', async () => {
+    const resolver = jest.spyOn(entryPointTypeModule, 'resolvePackageEntryPoint');
+    const { signer } = makeFakeSigner(sender);
+    const repo = new CasperTransactionsRepository(GrpcUrl);
+    const send = (network: 'testnet' | 'mainnet') =>
+      repo.sendTokenTransfer({
+        token: cep18Token,
+        network,
+        casperNetworkApiVersion: '2.0.0',
+        toPublicKeyHex: recipient,
+        amount: '1.5',
+        paymentAmount: '2.5',
+        signer,
+      });
+
+    await send('testnet');
+    await repo.sendNftTransfer({
+      nft: nftFixture('uint'),
+      network: 'testnet',
+      casperNetworkApiVersion: '2.0.0',
+      toPublicKeyHex: recipient,
+      paymentAmount: '2.5',
+      signer,
+    });
+    await send('mainnet');
+
+    const [token, nft, mainnet] = resolver.mock.calls.map(call => call[3]);
+    expect(token).toBeDefined();
+    expect(nft).toBe(token);
+    expect(mainnet).not.toBe(token);
+  });
+
   it('does not look up a native CSPR transfer', async () => {
     const resolver = jest.spyOn(entryPointTypeModule, 'resolvePackageEntryPoint');
     const { signer } = makeFakeSigner(sender);
@@ -898,7 +935,12 @@ describe('transfer entry point guard', () => {
     await expect(sendNft(signer)).resolves.toBe('submitted');
 
     expect(resolver).toHaveBeenCalledTimes(1);
-    expect(resolver).toHaveBeenCalledWith(CONTRACT_PACKAGE_HASH, 'transfer', expect.anything());
+    expect(resolver).toHaveBeenCalledWith(
+      CONTRACT_PACKAGE_HASH,
+      'transfer',
+      expect.anything(),
+      expect.anything(),
+    );
     const [tx, options] = (signer.getSignedTransaction as jest.Mock).mock.calls[0];
     const target = tx.target.stored?.id.byPackageHash;
     expect(target.addr.toHex()).toBe(CONTRACT_PACKAGE_HASH);
@@ -928,6 +970,7 @@ describe('transfer entry point guard', () => {
     expect(resolver).toHaveBeenCalledWith(
       CONTRACT_PACKAGE_HASH,
       'transfer_from',
+      expect.anything(),
       expect.anything(),
     );
     const [tx, options] = (signer.getSignedTransaction as jest.Mock).mock.calls[0];

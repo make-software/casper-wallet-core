@@ -35,6 +35,8 @@ usual `CasperTransactionsError` or `DexError`; show your network error for those
 - The entry point check also reads packages stored as addressable entities (`package-…` and
   `entity-contract-…`), so sends keep working if a network enables them. A contract name target
   on such a network still reports `unverifiedEntryPoint` on the signing request.
+- The entry point check reads each contract version's record once per repository instance and
+  network, then from memory; the package is still read on every send and signing request.
 - A call pinned to the package's latest version keeps its CEP-18, NFT or DEX card on the signing
   request (`targetIsLatestPackageVersion`, read from the node). A pinned older version, or one
   that cannot be read, still shows as an unknown contract call.

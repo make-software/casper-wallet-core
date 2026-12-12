@@ -30,7 +30,10 @@ import {
 } from 'casper-js-sdk';
 import { IOdraWasmProxyCloud } from './types';
 import { getCasperNetworkByChainName } from '../../../utils';
-import { resolveTxTargetEntryPoint } from '../../../utils/casperSdk/entry-point-type';
+import {
+  createContractEntryPointCaches,
+  resolveTxTargetEntryPoint,
+} from '../../../utils/casperSdk/entry-point-type';
 import {
   checkIsWasmProxyTx,
   getAccountHashesFromTxSignatureRequest,
@@ -53,6 +56,8 @@ export class TxSignatureRequestRepository implements ITxSignatureRequestReposito
     private _grpcUrl: Record<CasperNetwork, string>,
     private _httpAuthorizationHeader?: string,
   ) {}
+
+  private _entryPointCache = createContractEntryPointCaches();
 
   async prepareSignatureRequest({
     transactionJson,
@@ -158,6 +163,7 @@ export class TxSignatureRequestRepository implements ITxSignatureRequestReposito
           const resolved = await resolveTxTargetEntryPoint(
             tx,
             this._createRpcClient(network, withProxyHeader),
+            this._entryPointCache(network),
           );
 
           targetEntryPointType = resolved?.entryPointType ?? null;
