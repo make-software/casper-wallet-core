@@ -32,6 +32,9 @@ usual `CasperTransactionsError` or `DexError`; show your network error for those
   fallback Deploy. A package upgraded in between cannot swap in other code. CEP-18 transfers are
   now built by core, not by `casper-js-sdk`'s `makeCep18Transfer*`; without a pinned version the
   output is the same.
+- The entry point check also reads packages stored as addressable entities (`package-…` and
+  `entity-contract-…`), so sends keep working if a network enables them. A contract name target
+  on such a network still reports `unverifiedEntryPoint` on the signing request.
 - A call pinned to the package's latest version keeps its CEP-18, NFT or DEX card on the signing
   request (`targetIsLatestPackageVersion`, read from the node). A pinned older version, or one
   that cannot be read, still shows as an unknown contract call.

@@ -66,10 +66,30 @@ const contractPackage = (
 
 const at = (key: string, path: string[] = []) => `${key}|${path.join('/')}`;
 
+const entityAt = (hex: string) => `entity|entity-contract-${hex}`;
+
 const fakeNode = (state: Record<string, unknown>) => {
   const queries: string[] = [];
   const client = new RpcClient({
     processCall: async (req: RpcRequest) => {
+      if (req.method === 'state_get_entity') {
+        const addr = (req.params as any).entity_identifier.EntityAddr;
+        const id = `entity|${addr}`;
+        queries.push(id);
+        const res = new RpcResponse();
+        res.version = '2.0';
+        res.id = req.id;
+        if (id in state) {
+          res.result = {
+            api_version: '2.0.0',
+            entity: { AddressableEntity: state[id] },
+            merkle_proof: '',
+          };
+        } else {
+          res.error = new RpcError(-32003, 'Query failed');
+        }
+        return res;
+      }
       const { key, path } = req.params as { key: string; path: string[] };
       const id = at(key, path);
       queries.push(id);
@@ -331,6 +351,147 @@ describe('resolveTxTargetEntryPoint: entry point type', () => {
 
     await expect(getTxTargetEntryPointType(tx, node.client)).resolves.toBeNull();
     expect(node.queries).toEqual([]);
+  });
+});
+
+const AE_PACKAGE = 'ae'.repeat(32);
+const E1 = 'e1'.repeat(32);
+const E2 = 'e2'.repeat(32);
+
+const smartContract = (disabled: Array<[number, number]> = []) => ({
+  SmartContract: {
+    versions: [
+      [1, E1],
+      [2, E2],
+    ].map(([entityVersion, hash]) => ({
+      entity_version_key: { protocol_version_major: 2, entity_version: entityVersion },
+      entity_addr: `entity-contract-${hash}`,
+    })),
+    disabled_versions: disabled.map(([major, version]) => ({
+      protocol_version_major: major,
+      entity_version: version,
+    })),
+    groups: [],
+    lock_status: 'Unlocked',
+  },
+});
+
+const addressableEntity = (entryPoints: Array<[string, string]>) => ({
+  entity: {
+    protocol_version: '2.0.0',
+    entity_kind: { SmartContract: 'VmCasperV1' },
+    package_hash: `package-${AE_PACKAGE}`,
+    byte_code_hash: 'byte-code-268566645e3916800ff6af31dab31a962be67afa1e0a65307be85cd56e7293e3',
+    main_purse: 'uref-6622c6d858c8d6d081a82f4ec8c9aa506070337396ebd91f12b31d85d4fa1a01-007',
+    associated_keys: [
+      {
+        account_hash:
+          'account-hash-bc8473fd25203d80483d23a9107426dfb3a51c28cb9ea9d4d923a795b9245b82',
+        weight: 1,
+      },
+    ],
+    action_thresholds: { deployment: 1, upgrade_management: 1, key_management: 1 },
+  },
+  named_keys: [],
+  entry_points: entryPoints.map(([name, type]) => ({
+    V1CasperVm: {
+      name,
+      args: [],
+      ret: 'Unit',
+      access: 'Public',
+      entry_point_type: type,
+      entry_point_payment: 'Caller',
+    },
+  })),
+  bytecode: null,
+});
+
+const ENTITY_VERSIONS = {
+  [at(`package-${AE_PACKAGE}`)]: smartContract(),
+  [entityAt(E1)]: addressableEntity([['transfer', 'Called']]),
+  [entityAt(E2)]: addressableEntity([['transfer', 'Caller']]),
+};
+
+describe('addressable entity format', () => {
+  it('reads the highest version of a SmartContract package from its entity', async () => {
+    const node = fakeNode(ENTITY_VERSIONS);
+
+    await expect(resolvePackageEntryPoint(AE_PACKAGE, 'transfer', node.client)).resolves.toEqual({
+      entryPointType: EntryPointType.Caller,
+      contractVersion: 2,
+      protocolVersionMajor: 2,
+    });
+    expect(node.queries).toEqual([
+      at(`hash-${AE_PACKAGE}`),
+      at(`package-${AE_PACKAGE}`),
+      entityAt(E2),
+    ]);
+  });
+
+  it('skips a disabled latest version', async () => {
+    const node = fakeNode({
+      ...ENTITY_VERSIONS,
+      [at(`package-${AE_PACKAGE}`)]: smartContract([[2, 2]]),
+    });
+
+    await expect(resolvePackageEntryPoint(AE_PACKAGE, 'transfer', node.client)).resolves.toEqual({
+      entryPointType: EntryPointType.Called,
+      contractVersion: 1,
+      protocolVersionMajor: 2,
+    });
+  });
+
+  it('gives null when the entity has no such entry point', async () => {
+    const node = fakeNode({
+      ...ENTITY_VERSIONS,
+      [entityAt(E2)]: addressableEntity([['approve', 'Called']]),
+    });
+
+    await expect(resolvePackageEntryPoint(AE_PACKAGE, 'transfer', node.client)).resolves.toBeNull();
+  });
+
+  it('reports a call pinned to an older version as not latest', async () => {
+    const node = fakeNode(ENTITY_VERSIONS);
+
+    await expect(
+      resolveTxTargetEntryPoint(
+        call(b => b.byPackageHash(AE_PACKAGE, 1, 2)),
+        node.client,
+      ),
+    ).resolves.toEqual({
+      entryPointType: EntryPointType.Called,
+      packageVersion: { contractVersion: 1, protocolVersionMajor: 2, isLatest: false },
+    });
+  });
+
+  it('reads a Deploy that calls the package by hash', async () => {
+    const header = DeployHeader.default();
+    header.account = SENDER;
+    header.chainName = 'casper-test';
+    const session = new ExecutableDeployItem();
+    session.storedVersionedContractByHash = new StoredVersionedContractByHash(
+      ContractHash.newContract(AE_PACKAGE),
+      'transfer',
+      Args.fromMap({}),
+    );
+    const tx = Transaction.fromDeploy(
+      Deploy.makeDeploy(header, ExecutableDeployItem.standardPayment('100000000'), session),
+    );
+
+    await expect(getTxTargetEntryPointType(tx, fakeNode(ENTITY_VERSIONS).client)).resolves.toBe(
+      EntryPointType.Caller,
+    );
+  });
+
+  it('reads an entity hash target', async () => {
+    const node = fakeNode(ENTITY_VERSIONS);
+
+    await expect(
+      resolveTxTargetEntryPoint(
+        call(b => b.byHash(E1)),
+        node.client,
+      ),
+    ).resolves.toEqual({ entryPointType: EntryPointType.Called, packageVersion: null });
   });
 });
 

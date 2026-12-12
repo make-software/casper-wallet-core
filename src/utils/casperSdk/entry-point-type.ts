@@ -1,10 +1,12 @@
 import {
   type Contract,
   type ContractPackage,
-  type ContractVersion,
+  EntityAddr,
+  EntityIdentifier,
   type EntryPointType,
   ErrProcessHttpRequest,
   HttpError,
+  type QueryGlobalStateResult,
   type RpcClient,
   type Transaction,
 } from 'casper-js-sdk';
@@ -40,17 +42,18 @@ export async function resolveTxTargetEntryPoint(
   }
 
   try {
-    const target = await readTargetContract(tx, rpcClient);
-    const entryPoint = target?.contract.entryPoints.find(ep => ep.name === entryPointName);
+    const target = await readTarget(tx, rpcClient);
+    const entryPointType =
+      target && (await readEntryPointType(target.source, entryPointName, rpcClient));
 
-    if (!target || !entryPoint) {
+    if (!target || !entryPointType) {
       return null;
     }
 
     const { picked, latest } = target;
 
     return {
-      entryPointType: entryPoint.entryPoint.entryPointType,
+      entryPointType,
       packageVersion: picked
         ? {
             contractVersion: picked.contractVersion,
@@ -77,23 +80,14 @@ export async function resolvePackageEntryPoint(
   rpcClient: RpcClient,
 ): Promise<IResolvedPackageEntryPoint | null> {
   try {
-    const contractPackage = (
-      await rpcClient.queryLatestGlobalState(`hash-${contractPackageHash}`, [])
-    ).storedValue.contractPackage;
+    const contractPackage = await readPackage(contractPackageHash, rpcClient);
     const version = contractPackage && pickVersion(contractPackage, { protocolVersionMajor: null });
+    const entryPointType =
+      version && (await readEntryPointType(version, entryPointName, rpcClient));
 
-    if (!version) {
-      return null;
-    }
-
-    const contract = (
-      await rpcClient.queryLatestGlobalState(`hash-${version.contractHash.hash.toHex()}`, [])
-    ).storedValue.contract;
-    const entryPoint = contract?.entryPoints.find(ep => ep.name === entryPointName);
-
-    return entryPoint
+    return entryPointType
       ? {
-          entryPointType: entryPoint.entryPoint.entryPointType,
+          entryPointType,
           contractVersion: version.contractVersion,
           protocolVersionMajor: version.protocolVersionMajor,
         }
@@ -116,68 +110,157 @@ function nullUnlessUnreachable(e: unknown): null {
   return null;
 }
 
-interface ITargetContract {
-  contract: Contract;
-  picked: ContractVersion | null;
-  latest: ContractVersion | null;
+/** One package version in either storage format; `isEntity` when it is an addressable entity. */
+interface IPackageVersion {
+  contractVersion: number;
+  protocolVersionMajor: number;
+  addrHex: string;
+  isEntity: boolean;
 }
 
-async function readTargetContract(
-  tx: Transaction,
+interface IPackage {
+  versions: IPackageVersion[];
+  /** `[protocolVersionMajor, contractVersion]` pairs. */
+  disabled: number[][];
+}
+
+type EntryPointSource = Contract | Pick<IPackageVersion, 'addrHex' | 'isEntity'>;
+
+interface ITarget {
+  source: EntryPointSource;
+  picked: IPackageVersion | null;
+  latest: IPackageVersion | null;
+}
+
+async function queryOrNull(
   rpcClient: RpcClient,
-): Promise<ITargetContract | null> {
-  const id = tx.target.stored!.id;
-  const read = async (key: string, path: string[] = []) =>
-    (await rpcClient.queryLatestGlobalState(key, path)).storedValue;
-  const readContract = async (hashHex: string) => (await read(`hash-${hashHex}`)).contract ?? null;
-  const account =
-    tx.initiatorAddr.publicKey?.accountHash().toHex() ?? tx.initiatorAddr.accountHash?.toHex();
+  key: string,
+  path: string[] = [],
+): Promise<QueryGlobalStateResult | null> {
+  try {
+    return await rpcClient.queryLatestGlobalState(key, path);
+  } catch (e) {
+    return nullUnlessUnreachable(e);
+  }
+}
 
-  if (id.byHash || id.byName) {
-    const contract = id.byHash
-      ? await readContract(id.byHash.toHex())
-      : account
-        ? ((await read(`account-hash-${account}`, [id.byName!])).contract ?? null)
-        : null;
+const fromContractPackage = (contractPackage: ContractPackage): IPackage => ({
+  versions: contractPackage.versions.map(v => ({
+    contractVersion: v.contractVersion,
+    protocolVersionMajor: v.protocolVersionMajor,
+    addrHex: v.contractHash.hash.toHex(),
+    isEntity: false,
+  })),
+  disabled: contractPackage.disabledVersions,
+});
 
-    return contract && { contract, picked: null, latest: null };
+/** casper-js-sdk 5.3.1 does not parse a `SmartContract` stored value, so it is read from the JSON. */
+const fromSmartContractJson = (json: any): IPackage => ({
+  versions: json.versions.map((v: any) => ({
+    contractVersion: v.entity_version_key.entity_version,
+    protocolVersionMajor: v.entity_version_key.protocol_version_major,
+    addrHex: String(v.entity_addr).replace('entity-contract-', ''),
+    isEntity: true,
+  })),
+  disabled: json.disabled_versions.map((v: any): [number, number] => [
+    v.protocol_version_major,
+    v.entity_version,
+  ]),
+});
+
+async function readPackage(hashHex: string, rpcClient: RpcClient): Promise<IPackage | null> {
+  const legacy = (await queryOrNull(rpcClient, `hash-${hashHex}`))?.storedValue.contractPackage;
+
+  if (legacy) {
+    return fromContractPackage(legacy);
   }
 
-  let contractPackage: ContractPackage | undefined;
+  const json = (await queryOrNull(rpcClient, `package-${hashHex}`))?.rawJSON?.stored_value
+    ?.SmartContract;
+
+  return json ? fromSmartContractJson(json) : null;
+}
+
+async function readEntryPointType(
+  source: EntryPointSource,
+  entryPointName: string,
+  rpcClient: RpcClient,
+): Promise<EntryPointType | null> {
+  if ('entryPoints' in source || !source.isEntity) {
+    const contract =
+      'entryPoints' in source
+        ? source
+        : (await queryOrNull(rpcClient, `hash-${source.addrHex}`))?.storedValue.contract;
+
+    return (
+      contract?.entryPoints.find(ep => ep.name === entryPointName)?.entryPoint.entryPointType ??
+      null
+    );
+  }
+
+  const entity = await rpcClient
+    .getLatestEntity(
+      new EntityIdentifier(
+        undefined,
+        undefined,
+        EntityAddr.fromPrefixedString(`entity-contract-${source.addrHex}`),
+      ),
+    )
+    .catch(nullUnlessUnreachable);
+  const entryPoint = entity?.entity?.addressableEntity?.entryPoints?.find(
+    ep => ep.v1CasperVm?.name === entryPointName,
+  );
+
+  return entryPoint?.v1CasperVm?.entryPointType ?? null;
+}
+
+async function readTarget(tx: Transaction, rpcClient: RpcClient): Promise<ITarget | null> {
+  const id = tx.target.stored!.id;
+  const account =
+    tx.initiatorAddr.publicKey?.accountHash().toHex() ?? tx.initiatorAddr.accountHash?.toHex();
+  const named = async (name: string) =>
+    account ? (await queryOrNull(rpcClient, `account-hash-${account}`, [name]))?.storedValue : null;
+
+  if (id.byHash || id.byName) {
+    const addrHex = id.byHash?.toHex();
+    const contract = addrHex
+      ? (await queryOrNull(rpcClient, `hash-${addrHex}`))?.storedValue.contract
+      : (await named(id.byName!))?.contract;
+    const source: EntryPointSource | null =
+      contract ?? (addrHex ? { addrHex, isEntity: true } : null);
+
+    return source && { source, picked: null, latest: null };
+  }
+
+  let contractPackage: IPackage | null = null;
   let pinned: { version?: number; protocolVersionMajor: number | null } | undefined;
 
   if (id.byPackageHash) {
-    contractPackage = (await read(`hash-${id.byPackageHash.addr.toHex()}`)).contractPackage;
+    contractPackage = await readPackage(id.byPackageHash.addr.toHex(), rpcClient);
     pinned = id.byPackageHash;
-  } else if (id.byPackageName && account) {
-    contractPackage = (await read(`account-hash-${account}`, [id.byPackageName.name]))
-      .contractPackage;
+  } else if (id.byPackageName) {
+    const legacy = (await named(id.byPackageName.name))?.contractPackage;
+    contractPackage = legacy ? fromContractPackage(legacy) : null;
     pinned = id.byPackageName;
   }
 
   const picked = contractPackage && pinned && pickVersion(contractPackage, pinned);
 
-  if (!contractPackage || !picked) {
-    return null;
-  }
-
-  const contract = await readContract(picked.contractHash.hash.toHex());
-
-  return (
-    contract && {
-      contract,
-      picked,
-      latest: pickVersion(contractPackage, { protocolVersionMajor: null }),
-    }
-  );
+  return picked
+    ? {
+        source: picked,
+        picked,
+        latest: pickVersion(contractPackage!, { protocolVersionMajor: null }),
+      }
+    : null;
 }
 
 function pickVersion(
-  contractPackage: ContractPackage,
+  contractPackage: IPackage,
   pinned: { version?: number; protocolVersionMajor: number | null },
-): ContractVersion | null {
-  const isDisabled = (v: ContractVersion) =>
-    contractPackage.disabledVersions.some(
+): IPackageVersion | null {
+  const isDisabled = (v: IPackageVersion) =>
+    contractPackage.disabled.some(
       ([major, version]) => major === v.protocolVersionMajor && version === v.contractVersion,
     );
 
@@ -189,7 +272,7 @@ function pickVersion(
           v.protocolVersionMajor === pinned.protocolVersionMajor) &&
         (pinned.version == null || v.contractVersion === pinned.version),
     )
-    .reduce<ContractVersion | null>(
+    .reduce<IPackageVersion | null>(
       (best, v) =>
         !best ||
         v.protocolVersionMajor > best.protocolVersionMajor ||
