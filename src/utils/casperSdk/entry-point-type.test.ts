@@ -19,11 +19,10 @@ import {
   Transaction,
 } from 'casper-js-sdk';
 
-import {
-  getTxTargetEntryPointType,
-  resolvePackageEntryPoint,
-  resolveTxTargetEntryPoint,
-} from './entry-point-type';
+import { resolvePackageEntryPoint, resolveTxTargetEntryPoint } from './entry-point-type';
+
+const getTxTargetEntryPointType = async (tx: Transaction, client: RpcClient) =>
+  (await resolveTxTargetEntryPoint(tx, client))?.entryPointType ?? null;
 
 const SENDER = PublicKey.fromHex('01' + '11'.repeat(32));
 const SENDER_ACCOUNT = `account-hash-${SENDER.accountHash().toHex()}`;
@@ -122,7 +121,7 @@ const TWO_VERSIONS = {
   [at(`hash-${C2}`)]: contract([['transfer', 'Caller']]),
 };
 
-describe('getTxTargetEntryPointType', () => {
+describe('resolveTxTargetEntryPoint: entry point type', () => {
   it.each([
     ['Caller', EntryPointType.Caller],
     ['Called', EntryPointType.Called],

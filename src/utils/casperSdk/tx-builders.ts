@@ -3,8 +3,6 @@ import {
   Deploy,
   makeAuctionManagerDeploy,
   makeAuctionManagerTransaction,
-  makeCep18TransferDeploy,
-  makeCep18TransferTransaction,
   makeCsprTransferDeploy,
   makeCsprTransferTransaction,
   Transaction,
@@ -15,6 +13,7 @@ import type { CasperNetworkName } from 'casper-js-sdk';
 import { AuctionManagerEntryPointType, CasperSdkNetworkName } from '../../domain/constants';
 import { CasperNetwork } from '../../domain/common';
 import { NftStandard } from '../../domain/nfts';
+import { makeCep18TransferDeploy, makeCep18TransferTransaction } from './cep18-transfer';
 import {
   makeNftTransferDeploy,
   makeNftTransferTransaction,
@@ -99,6 +98,8 @@ export interface IBuildCep18TransferParams {
   paymentAmountMotes: string;
   timestamp?: string;
   gasPrice?: number;
+  contractVersion?: number;
+  protocolVersionMajor?: number;
 }
 
 export const buildCep18TransferTransactions = (
@@ -111,6 +112,8 @@ export const buildCep18TransferTransactions = (
     paymentAmountMotes,
     timestamp,
     gasPrice = 1,
+    contractVersion,
+    protocolVersionMajor,
   }: IBuildCep18TransferParams,
   casperNetworkApiVersion: string,
 ): IBuiltCasperTransaction => {
@@ -126,6 +129,8 @@ export const buildCep18TransferTransactions = (
     timestamp,
     casperNetworkApiVersion,
     gasPrice,
+    contractVersion,
+    protocolVersionMajor,
   });
 
   // required for old Ledger apps
@@ -137,6 +142,7 @@ export const buildCep18TransferTransactions = (
     senderPublicKeyHex,
     transferAmount: transferAmountMotes,
     timestamp,
+    contractVersion,
   });
 
   return { transaction, fallbackDeploy };

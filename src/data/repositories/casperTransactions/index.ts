@@ -25,10 +25,7 @@ import {
 import { getBlockchainAmount } from '../../../utils/common';
 import { isTransactionSignedBy } from '../../../utils/transactions';
 import { createCasperRpcClient } from '../../../utils/casperSdk/rpcClient';
-import {
-  getTxTargetEntryPointType,
-  resolvePackageEntryPoint,
-} from '../../../utils/casperSdk/entry-point-type';
+import { resolvePackageEntryPoint } from '../../../utils/casperSdk/entry-point-type';
 import {
   buildAuctionManagerTransactions,
   buildCep18TransferTransactions,
@@ -94,6 +91,14 @@ export class CasperTransactionsRepository implements ICasperTransactionsReposito
         signer,
       } = params;
       const timestamp = await this.getDateForTransaction(network);
+      const pinned = token.isNative
+        ? {}
+        : await this._resolveTransferVersion(
+            token.contractPackageHash,
+            'transfer',
+            network,
+            'sendTokenTransfer',
+          );
 
       const built = token.isNative
         ? buildCsprTransferTransactions(
@@ -116,13 +121,10 @@ export class CasperTransactionsRepository implements ICasperTransactionsReposito
               transferAmountMotes: getBlockchainAmount(amount, token.decimals),
               paymentAmountMotes: getBlockchainAmount(paymentAmount, CSPR_COIN.decimals),
               timestamp,
+              ...pinned,
             },
             casperNetworkApiVersion,
           );
-
-      if (!token.isNative) {
-        await this._assertTransferEntryPoint(built, network, 'sendTokenTransfer');
-      }
 
       return await this._signAndSubmit(built, params);
     } catch (e) {
@@ -136,10 +138,11 @@ export class CasperTransactionsRepository implements ICasperTransactionsReposito
         params;
       const timestamp = await this.getDateForTransaction(network);
 
-      const pinned = await this._resolveNftTransferVersion(
+      const pinned = await this._resolveTransferVersion(
         nft.contractPackageHash,
         nft.standard === 'CEP95' ? 'transfer_from' : 'transfer',
         network,
+        'sendNftTransfer',
       );
 
       const built = buildNftTransferTransactions(
@@ -297,28 +300,11 @@ export class CasperTransactionsRepository implements ICasperTransactionsReposito
     }
   }
 
-  private async _assertTransferEntryPoint(
-    built: IBuiltCasperTransaction,
-    network: CasperNetwork,
-    type: 'sendTokenTransfer' | 'sendNftTransfer',
-  ): Promise<void> {
-    const rpcClient = this._createRpcClient(network);
-    const forms = [built.transaction, Transaction.fromDeploy(built.fallbackDeploy)];
-    const types = await Promise.all(forms.map(tx => getTxTargetEntryPointType(tx, rpcClient)));
-
-    if (types.some(t => t === EntryPointType.Caller || t === EntryPointType.Session)) {
-      throw new TransferEntryPointError('callerEntryPoint', type);
-    }
-
-    if (types.some(t => t == null)) {
-      throw new TransferEntryPointError('unverifiedEntryPoint', type);
-    }
-  }
-
-  private async _resolveNftTransferVersion(
+  private async _resolveTransferVersion(
     contractPackageHash: string,
     entryPoint: string,
     network: CasperNetwork,
+    errorType: 'sendTokenTransfer' | 'sendNftTransfer',
   ): Promise<{ contractVersion: number; protocolVersionMajor: number }> {
     const resolved = await resolvePackageEntryPoint(
       contractPackageHash,
@@ -328,11 +314,11 @@ export class CasperTransactionsRepository implements ICasperTransactionsReposito
     const type = resolved?.entryPointType;
 
     if (type === EntryPointType.Caller || type === EntryPointType.Session) {
-      throw new TransferEntryPointError('callerEntryPoint', 'sendNftTransfer');
+      throw new TransferEntryPointError('callerEntryPoint', errorType);
     }
 
     if (!resolved) {
-      throw new TransferEntryPointError('unverifiedEntryPoint', 'sendNftTransfer');
+      throw new TransferEntryPointError('unverifiedEntryPoint', errorType);
     }
 
     return {

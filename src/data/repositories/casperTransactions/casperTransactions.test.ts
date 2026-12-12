@@ -122,17 +122,14 @@ const nftFixture = (tokenIdType: INft['tokenIdType']): INft => ({
   timestamp: '2026-01-01T00:00:00.000Z',
 });
 
-const RESOLVED_NFT = {
+const RESOLVED_PACKAGE = {
   entryPointType: EntryPointType.Called,
   contractVersion: 4,
   protocolVersionMajor: 2,
 };
 
 beforeEach(() => {
-  jest
-    .spyOn(entryPointTypeModule, 'getTxTargetEntryPointType')
-    .mockResolvedValue(EntryPointType.Called);
-  jest.spyOn(entryPointTypeModule, 'resolvePackageEntryPoint').mockResolvedValue(RESOLVED_NFT);
+  jest.spyOn(entryPointTypeModule, 'resolvePackageEntryPoint').mockResolvedValue(RESOLVED_PACKAGE);
 });
 
 describe('CasperTransactionsRepository rpc plumbing', () => {
@@ -815,16 +812,23 @@ describe('transfer entry point guard', () => {
     mockPutTransaction.mockResolvedValue({ transactionHash: { toHex: () => 'submitted' } });
   });
 
-  it('checks both signable forms of a CEP-18 transfer and submits a Called entry point', async () => {
-    const resolver = jest.spyOn(entryPointTypeModule, 'getTxTargetEntryPointType');
+  it('resolves the CEP-18 package once and pins both signed forms to its version', async () => {
+    const resolver = jest.spyOn(entryPointTypeModule, 'resolvePackageEntryPoint');
     const { signer } = makeFakeSigner(sender);
 
     await expect(sendCep18(signer)).resolves.toBe('submitted');
-    expect(resolver).toHaveBeenCalledTimes(2);
-    for (const [tx] of resolver.mock.calls) {
-      expect(tx.entryPoint.customEntryPoint).toBe('transfer');
-      expect(tx.target.stored?.id?.byPackageHash?.addr.toHex()).toBe(CONTRACT_PACKAGE_HASH);
-    }
+
+    expect(resolver).toHaveBeenCalledTimes(1);
+    expect(resolver).toHaveBeenCalledWith(CONTRACT_PACKAGE_HASH, 'transfer', expect.anything());
+    const [tx, options] = (signer.getSignedTransaction as jest.Mock).mock.calls[0];
+    const target = tx.target.stored?.id.byPackageHash;
+    expect(target.addr.toHex()).toBe(CONTRACT_PACKAGE_HASH);
+    expect(target.version).toBe(4);
+    expect(target.protocolVersionMajor).toBe(2);
+    expect(options.fallbackDeploy.session.storedVersionedContractByHash.entryPoint).toBe(
+      'transfer',
+    );
+    expect(options.fallbackDeploy.session.storedVersionedContractByHash.version).toBe(4);
   });
 
   it.each([
@@ -834,7 +838,11 @@ describe('transfer entry point guard', () => {
   ])(
     'refuses a CEP-18 transfer to a %s entry point before signing',
     async (resolved, reason, message) => {
-      jest.spyOn(entryPointTypeModule, 'getTxTargetEntryPointType').mockResolvedValue(resolved);
+      jest
+        .spyOn(entryPointTypeModule, 'resolvePackageEntryPoint')
+        .mockResolvedValue(
+          resolved === null ? null : { ...RESOLVED_PACKAGE, entryPointType: resolved },
+        );
       const { signer } = makeFakeSigner(sender);
 
       const rejection = sendCep18(signer);
@@ -849,7 +857,7 @@ describe('transfer entry point guard', () => {
 
   it('fails a CEP-18 transfer with a plain CasperTransactionsError when the node is unreachable', async () => {
     const unreachable = new Error('failed to send http request, details: fetch failed');
-    jest.spyOn(entryPointTypeModule, 'getTxTargetEntryPointType').mockRejectedValue(unreachable);
+    jest.spyOn(entryPointTypeModule, 'resolvePackageEntryPoint').mockRejectedValue(unreachable);
     const { signer } = makeFakeSigner(sender);
 
     const rejection = sendCep18(signer);
@@ -865,20 +873,8 @@ describe('transfer entry point guard', () => {
     expect(mockPutDeploy).not.toHaveBeenCalled();
   });
 
-  it('refuses when only the fallback Deploy calls a Caller entry point', async () => {
-    jest
-      .spyOn(entryPointTypeModule, 'getTxTargetEntryPointType')
-      .mockImplementation(async tx =>
-        tx.getDeploy() ? EntryPointType.Caller : EntryPointType.Called,
-      );
-    const { signer } = makeFakeSigner(sender);
-
-    await expect(sendCep18(signer)).rejects.toMatchObject({ reason: 'callerEntryPoint' });
-    expect(signer.getSignedTransaction).not.toHaveBeenCalled();
-  });
-
   it('does not look up a native CSPR transfer', async () => {
-    const resolver = jest.spyOn(entryPointTypeModule, 'getTxTargetEntryPointType');
+    const resolver = jest.spyOn(entryPointTypeModule, 'resolvePackageEntryPoint');
     const { signer } = makeFakeSigner(sender);
 
     await expect(
@@ -983,7 +979,9 @@ describe('transfer entry point guard', () => {
   ])('refuses an NFT transfer when the resolver gives %s', async (resolved, reason, message) => {
     jest
       .spyOn(entryPointTypeModule, 'resolvePackageEntryPoint')
-      .mockResolvedValue(resolved === null ? null : { ...RESOLVED_NFT, entryPointType: resolved });
+      .mockResolvedValue(
+        resolved === null ? null : { ...RESOLVED_PACKAGE, entryPointType: resolved },
+      );
     const { signer } = makeFakeSigner(sender);
 
     const rejection = sendNft(signer);

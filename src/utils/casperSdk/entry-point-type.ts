@@ -17,21 +17,10 @@ export interface IResolvedPackageEntryPoint {
 }
 
 /**
- * Entry point type of the stored contract `tx` calls, read from the node's latest state. A package
- * target uses its pinned version, else its highest enabled one. `null` when `tx` calls no stored
- * contract or the node's answer lacks a step; `null` never means safe. Throws when the node gives
- * no response or an HTTP error status.
- */
-export async function getTxTargetEntryPointType(
-  tx: Transaction,
-  rpcClient: RpcClient,
-): Promise<EntryPointType | null> {
-  return (await resolveTxTargetEntryPoint(tx, rpcClient))?.entryPointType ?? null;
-}
-
-/**
- * {@link getTxTargetEntryPointType} with the package version the target resolves to;
- * `packageVersion` is `null` for a contract hash or name target.
+ * Entry point type of the stored contract `tx` calls, read from the node's latest state, and the
+ * package version it resolves to (`null` for a contract hash or name target): the pinned one, else
+ * the highest enabled. `null` when `tx` calls no stored contract or the node's answer lacks a step;
+ * `null` never means safe. Throws when the node gives no response or an HTTP error status.
  */
 export async function resolveTxTargetEntryPoint(
   tx: Transaction,
@@ -80,7 +69,7 @@ export async function resolveTxTargetEntryPoint(
 /**
  * Entry point `entryPointName` of the highest enabled version of package `contractPackageHash`
  * (hex, no prefix); `null` when the node's answer lacks it. Throws like
- * {@link getTxTargetEntryPointType} when the node cannot be reached.
+ * {@link resolveTxTargetEntryPoint} when the node cannot be reached.
  */
 export async function resolvePackageEntryPoint(
   contractPackageHash: string,

@@ -27,9 +27,11 @@ usual `CasperTransactionsError` or `DexError`; show your network error for those
 ### Changed
 
 - A CEP-95 transfer's fallback Deploy calls `transfer_from`, like the TransactionV1.
-- NFT sends and DEX approvals and revokes check the token package before building and pin the
-  version they checked: version and protocol major in the TransactionV1, version in the fallback
-  Deploy. A package upgraded in between cannot swap in other code.
+- CEP-18 and NFT sends and DEX approvals and revokes check the token package before building and
+  pin the version they checked: version and protocol major in the TransactionV1, version in the
+  fallback Deploy. A package upgraded in between cannot swap in other code. CEP-18 transfers are
+  now built by core, not by `casper-js-sdk`'s `makeCep18Transfer*`; without a pinned version the
+  output is the same.
 - A call pinned to the package's latest version keeps its CEP-18, NFT or DEX card on the signing
   request (`targetIsLatestPackageVersion`, read from the node). A pinned older version, or one
   that cannot be read, still shows as an unknown contract call.

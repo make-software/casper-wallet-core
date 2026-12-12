@@ -5,6 +5,7 @@ import {
   KeyAlgorithm,
   makeAuctionManagerDeploy,
   makeCep18TransferDeploy,
+  makeCep18TransferTransaction,
   makeCsprTransferDeploy,
   PrivateKey,
 } from 'casper-js-sdk';
@@ -154,6 +155,51 @@ describe('buildCep18TransferTransactions', () => {
     const paymentArgs = (Deploy.toJSON(fallbackDeploy) as any).payment.ModuleBytes.args;
     // U512 CLValue: `04` length prefix + little-endian 0xb2d05e00 = 3000000000
     expect(Object.fromEntries(paymentArgs).amount.bytes).toBe('04005ed0b2');
+  });
+
+  it.each(['2.0.0', '1.5.8'])(
+    '%s: without a version, both forms hash like the SDK 5.3.1 builders',
+    apiVersion => {
+      const { transaction, fallbackDeploy } = buildCep18TransferTransactions(params, apiVersion);
+      const sdkParams = {
+        chainName: 'casper',
+        contractPackageHash: PKG,
+        paymentAmount: '3000000000',
+        recipientPublicKeyHex: recipient,
+        senderPublicKeyHex: sender,
+        transferAmount: '25000000000',
+        timestamp: TS,
+      };
+
+      expect(transaction.hash.toHex()).toBe(
+        makeCep18TransferTransaction({
+          ...sdkParams,
+          casperNetworkApiVersion: apiVersion,
+        }).hash.toHex(),
+      );
+      expect(fallbackDeploy.hash.toHex()).toBe(makeCep18TransferDeploy(sdkParams).hash.toHex());
+    },
+  );
+
+  it('pins the version and major in the V1 tx and the version in the fallback deploy', () => {
+    const { transaction, fallbackDeploy } = buildCep18TransferTransactions(
+      { ...params, contractVersion: 3, protocolVersionMajor: 2 },
+      '2.0.0',
+    );
+
+    const target = transaction.target.stored?.id?.byPackageHash;
+    expect(target?.version).toBe(3);
+    expect(target?.protocolVersionMajor).toBe(2);
+    expect(fallbackDeploy.session.storedVersionedContractByHash?.version).toBe(3);
+  });
+
+  it('1.x: pins the version in the deploy-wrapped transaction', () => {
+    const { transaction } = buildCep18TransferTransactions(
+      { ...params, contractVersion: 3, protocolVersionMajor: 2 },
+      '1.5.8',
+    );
+
+    expect(transaction.getDeploy()?.session.storedVersionedContractByHash?.version).toBe(3);
   });
 
   it('maps network to chain name via CasperSdkNetworkName', () => {
