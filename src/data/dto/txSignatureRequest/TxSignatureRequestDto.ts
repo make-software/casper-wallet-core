@@ -1,4 +1,10 @@
-import { Transaction, TransactionEntryPointEnum, StateGetAccountInfo, TypeID } from 'casper-js-sdk';
+import {
+  EntryPointType,
+  Transaction,
+  TransactionEntryPointEnum,
+  StateGetAccountInfo,
+  TypeID,
+} from 'casper-js-sdk';
 
 import {
   AccountKeyType,
@@ -11,6 +17,7 @@ import {
   IContractPackage,
   ISignaturesCollectedInfo,
   ITxSignatureRequest,
+  ITxSignatureRequestAccountAuthority,
   ITxSignatureRequestActionUnion,
   ITxSignatureRequestPayment,
   NftStandard,
@@ -35,6 +42,7 @@ import {
   getTxSignatureRequestWasmAction,
   getTxSignatureRequestWasmProxyAction,
 } from './actions';
+import { getTxSignatureRequestAccountAuthority } from './accountAuthority';
 import { checkIsWasmProxyTx } from './common';
 import { getTxSignatureRequestPayment } from './payment';
 
@@ -48,6 +56,8 @@ export interface TxSignatureRequestDtoProps {
   collectionContractPackage: Maybe<IContractPackage>;
   rpcAccountInfo: Maybe<StateGetAccountInfo>;
   isWasmProxyOnApi: Maybe<boolean>;
+  /** Type of the called stored entry point, from the node; omitted or `null` when not read. */
+  targetEntryPointType?: Maybe<EntryPointType>;
 }
 
 export class TxSignatureRequestDto implements ITxSignatureRequest {
@@ -61,6 +71,7 @@ export class TxSignatureRequestDto implements ITxSignatureRequest {
     collectionContractPackage,
     rpcAccountInfo,
     isWasmProxyOnApi,
+    targetEntryPointType = null,
   }: TxSignatureRequestDtoProps) {
     this.txHash = tx.hash.toHex();
     this.id = this.txHash;
@@ -85,6 +96,17 @@ export class TxSignatureRequestDto implements ITxSignatureRequest {
     this.senderKeyType = this.senderAccountInfo?.publicKey ? 'publicKey' : senderKeyType;
 
     this.payment = getTxSignatureRequestPayment(tx, csprFiatRate);
+    const isKnownContractCall =
+      !!network &&
+      [AuctionManagerContractInfo, AssociatedKeysContractInfo, CSPRMarketContractInfo].some(info =>
+        isContractSpecificContractCall(tx, info[network]),
+      );
+    this.accountAuthority = getTxSignatureRequestAccountAuthority(
+      tx,
+      this.payment,
+      targetEntryPointType,
+      isKnownContractCall,
+    );
     this.paymentAmount = this.payment.kind === 'amount' ? this.payment.amount : 'N/A';
     this.formattedPaymentAmount =
       this.payment.kind === 'amount' ? this.payment.formattedDecimalAmount : 'N/A';
@@ -126,6 +148,7 @@ export class TxSignatureRequestDto implements ITxSignatureRequest {
   readonly formattedPaymentAmount: string;
   readonly fiatPaymentAmount: string;
   readonly payment: ITxSignatureRequestPayment;
+  readonly accountAuthority: ITxSignatureRequestAccountAuthority[];
 
   readonly signaturesCollected: ISignaturesCollectedInfo[];
 }

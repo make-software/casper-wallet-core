@@ -1,4 +1,4 @@
-import { IEntity } from '../common';
+import { EntryPointAuthorityReason, IEntity } from '../common';
 import {
   AccountKeyType,
   DeployType,
@@ -36,6 +36,8 @@ export interface ITxSignatureRequest extends IEntity {
    * `amount`, `formattedDecimalAmount` and `fiatAmount`; without one they are `'N/A'`, `'N/A'`, `''`.
    */
   readonly payment: ITxSignatureRequestPayment;
+  /** Reasons, in this order, that code in the request runs with the signer's authority; empty when none. */
+  readonly accountAuthority: ITxSignatureRequestAccountAuthority[];
 
   // PK
   readonly signaturesCollected: ISignaturesCollectedInfo[];
@@ -298,6 +300,13 @@ export interface ITxSignatureRequestUnknownPayment {
   readonly kind: 'unknown';
   readonly reason: 'customPayment' | 'unreadableAmount';
 }
+
+/**
+ * Code in the request that runs with the signer account's authority, which includes managing its
+ * keys. `customPayment`: payment code; `callerEntryPoint` / `unverifiedEntryPoint`: see
+ * {@link EntryPointAuthorityReason}.
+ */
+export type ITxSignatureRequestAccountAuthority = 'customPayment' | EntryPointAuthorityReason;
 
 export interface ITxSignatureRequestArg {
   type: ITxSignatureRequestArgType;

@@ -1,4 +1,5 @@
 export * from './TxSignatureRequestDto';
+export { getTxSignatureRequestAccountAuthority } from './accountAuthority';
 
 export {
   getWasmProxyContractPackageHash,

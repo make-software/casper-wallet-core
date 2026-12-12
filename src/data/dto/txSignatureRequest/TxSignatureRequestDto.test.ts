@@ -13,20 +13,24 @@ import {
   CLValue,
   CLTypeUInt8,
   ContractCallBuilder,
+  ContractHash,
   Conversions,
   Deploy,
   DeployHeader,
+  EntryPointType,
   ExecutableDeployItem,
   FixedMode,
   Hash,
   Key,
   KeyAlgorithm,
   NativeTransferBuilder,
+  PaymentLimitedMode,
   PrepaidMode,
   PricingMode,
   PrivateKey,
   PublicKey,
   SessionBuilder,
+  StoredVersionedContractByHash,
   Transaction,
   TransactionV1,
   TransactionV1Payload,
@@ -750,5 +754,144 @@ describe('TxSignatureRequestDto — payment', () => {
 
     expect(dto.payment).toEqual({ kind: 'unknown', reason: 'customPayment' });
     expect(dto).toMatchObject(NO_AMOUNT);
+  });
+});
+
+describe('TxSignatureRequestDto — account authority', () => {
+  const PAYER = PublicKey.fromHex('01' + '11'.repeat(32));
+  const PAYMENT_WASM = new Uint8Array([0, 97, 115, 109]);
+
+  const deployWith = (payment: ExecutableDeployItem, session: ExecutableDeployItem) => {
+    const header = DeployHeader.default();
+    header.account = PAYER;
+    header.chainName = 'casper-test';
+    return Transaction.fromDeploy(Deploy.makeDeploy(header, payment, session));
+  };
+
+  const nativeTransferSession = () => {
+    const transfer = Transaction.fromJSON(
+      JSON.parse(fs.readFileSync(FIXTURE_PATHS['legacy-cspr-transfer-deploy'], 'utf8')),
+    ).getDeploy()!.session;
+    return transfer;
+  };
+
+  it.each([
+    [EntryPointType.Caller, ['callerEntryPoint']],
+    [EntryPointType.Session, ['callerEntryPoint']],
+    [EntryPointType.Called, []],
+    [EntryPointType.Factory, []],
+    [EntryPointType.Contract, []],
+  ])('reports a %s entry point of an unknown contract', (type, expected) => {
+    const dto = baseDto('unknown-contract', { targetEntryPointType: type });
+
+    expect(dto.accountAuthority).toEqual(expected);
+  });
+
+  it('reports an unknown contract whose entry point was not read as unverified', () => {
+    expect(baseDto('unknown-contract').accountAuthority).toEqual(['unverifiedEntryPoint']);
+  });
+
+  it('keeps the CEP-18 card and reports its Caller entry point', () => {
+    const dto = baseDto('cep18-transfer', {
+      targetEntryPointType: EntryPointType.Caller,
+      contractPackage: {
+        id: 'cep18-pkg',
+        contractPackageHash: '7fd113f60890c8ea77daf90880852f544b618c62315bcfd2dd93304c389fa19d',
+        name: 'MockUSD',
+        symbol: 'MUSD',
+        decimals: 18,
+        iconUrl: null,
+        latestVersionContractTypeId: 2,
+      },
+    });
+
+    expect(dto.action.type).toBe('CEP18');
+    expect(dto.accountAuthority).toEqual(['callerEntryPoint']);
+  });
+
+  it.each([
+    ['associated-keys-set', 'ASSOCIATED_KEYS'],
+    ['cspr-market-list', 'CSPR_MARKET'],
+    ['legacy-auction-delegate-deploy', 'AUCTION'],
+  ] as const)('reports nothing for the known contract in %s', (fixture, actionType) => {
+    const dto = baseDto(fixture);
+
+    expect(dto.action.type).toBe(actionType);
+    expect(dto.accountAuthority).toEqual([]);
+  });
+
+  it('treats a known contract as unknown without a network', () => {
+    expect(baseDto('associated-keys-set', { network: null }).accountAuthority).toEqual([
+      'unverifiedEntryPoint',
+    ]);
+  });
+
+  it.each(['cspr-native-transfer', 'wasm-session', 'auction-delegate'] as const)(
+    'reports nothing for %s, which calls no stored contract',
+    fixture => {
+      const dto = baseDto(fixture, { targetEntryPointType: EntryPointType.Caller });
+
+      expect(dto.accountAuthority).toEqual([]);
+    },
+  );
+
+  it('reports a Deploy with custom payment', () => {
+    const tx = deployWith(
+      ExecutableDeployItem.newModuleBytes(PAYMENT_WASM, Args.fromMap({})),
+      nativeTransferSession(),
+    );
+
+    expect(baseDto('cspr-native-transfer', { tx }).accountAuthority).toEqual(['customPayment']);
+  });
+
+  it('reports a TransactionV1 without standard payment', () => {
+    const base = new NativeTransferBuilder()
+      .from(PAYER)
+      .target(PAYER)
+      .amount('2500000000')
+      .chainName('casper-test')
+      .payment(1)
+      .build();
+    const mode = new PaymentLimitedMode();
+    mode.paymentAmount = 2_500_000_000;
+    mode.gasPriceTolerance = 1;
+    mode.standardPayment = false;
+    const pricingMode = new PricingMode();
+    pricingMode.paymentLimited = mode;
+    const tx = Transaction.fromTransactionV1(
+      TransactionV1.makeTransactionV1(
+        TransactionV1Payload.build({
+          initiatorAddr: base.initiatorAddr,
+          args: base.args,
+          ttl: base.ttl,
+          entryPoint: base.entryPoint,
+          pricingMode,
+          timestamp: base.timestamp,
+          transactionTarget: base.target,
+          scheduling: base.scheduling,
+          chainName: 'casper-test',
+        }),
+      ),
+    );
+
+    expect(baseDto('cspr-native-transfer', { tx }).accountAuthority).toEqual(['customPayment']);
+  });
+
+  it('reports custom payment before the Caller entry point', () => {
+    const session = new ExecutableDeployItem();
+    session.storedVersionedContractByHash = new StoredVersionedContractByHash(
+      ContractHash.newContract('aa'.repeat(32)),
+      'transfer',
+      Args.fromMap({}),
+    );
+    const tx = deployWith(
+      ExecutableDeployItem.newModuleBytes(PAYMENT_WASM, Args.fromMap({})),
+      session,
+    );
+
+    expect(
+      baseDto('cspr-native-transfer', { tx, targetEntryPointType: EntryPointType.Caller })
+        .accountAuthority,
+    ).toEqual(['customPayment', 'callerEntryPoint']);
   });
 });
