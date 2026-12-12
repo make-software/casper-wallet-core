@@ -1,4 +1,5 @@
 import {
+  ApprovalEntryPointError,
   CasperNetwork,
   CasperSdkNetworkName,
   CSPR_NATIVE_TOKEN_ID,
@@ -22,7 +23,17 @@ import {
   MIN_DEADLINE,
   SwapQuoteType,
 } from '../../../domain';
-import { Args, CLTypeKey, CLTypeUInt8, CLValue, Key, PublicKey, RpcClient } from 'casper-js-sdk';
+import {
+  Args,
+  CLTypeKey,
+  CLTypeUInt8,
+  CLValue,
+  EntryPointType,
+  Key,
+  PublicKey,
+  RpcClient,
+  Transaction,
+} from 'casper-js-sdk';
 import { sha256 } from '@noble/hashes/sha2';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import Decimal from 'decimal.js';
@@ -31,6 +42,7 @@ import {
   getDictionaryValue,
   keysToHex,
 } from '../../../utils/casperSdk/dex-contract';
+import { getTxTargetEntryPointType } from '../../../utils/casperSdk/entry-point-type';
 import { createCasperRpcClient } from '../../../utils/casperSdk/rpcClient';
 import {
   calculateMaxAmountWithSlippage,
@@ -169,6 +181,8 @@ export class DexContractRepository implements IDexContractRepository {
           gasPriceTolerance: this._dexConfig.gasPriceTolerance,
         });
 
+        await this._assertApprovalEntryPoint(transaction, network);
+
         return { kind: 'approve', entryPoint, paymentMotes, transaction };
       }
 
@@ -182,9 +196,26 @@ export class DexContractRepository implements IDexContractRepository {
         gasPriceTolerance: this._dexConfig.gasPriceTolerance,
       });
 
+      await this._assertApprovalEntryPoint(Transaction.fromDeploy(deploy), network);
+
       return { kind: 'approve', entryPoint, paymentMotes, deploy };
     } catch (e) {
       this._processError(e, 'buildApprovalTransaction');
+    }
+  }
+
+  private async _assertApprovalEntryPoint(
+    transaction: Transaction,
+    network: CasperNetwork,
+  ): Promise<void> {
+    const entryPointType = await getTxTargetEntryPointType(transaction, this._getClient(network));
+
+    if (entryPointType === EntryPointType.Caller || entryPointType === EntryPointType.Session) {
+      throw new ApprovalEntryPointError('callerEntryPoint');
+    }
+
+    if (entryPointType == null) {
+      throw new ApprovalEntryPointError('unverifiedEntryPoint');
     }
   }
 

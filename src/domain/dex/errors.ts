@@ -1,4 +1,4 @@
-import { DomainError, IDomainError } from '../common';
+import { DomainError, EntryPointAuthorityReason, IDomainError } from '../common';
 import { IDexContractRepository } from './repository';
 
 export type DexErrorType = keyof IDexContractRepository;
@@ -11,5 +11,22 @@ export function isDexError(error: unknown | IDexError): error is IDexError {
 export class DexError extends DomainError<DexErrorType> implements IDexError {
   constructor(error: Error | unknown, type: DexErrorType) {
     super(error, type, 'DexRepositoryError');
+  }
+}
+
+/**
+ * An approval would call an entry point that runs with the owner's authority (`Caller`, `Session`
+ * in 1.x), or whose type could not be read. Raised before the transaction is returned.
+ */
+export class ApprovalEntryPointError extends DexError {
+  constructor(readonly reason: EntryPointAuthorityReason) {
+    super(
+      new Error(
+        reason === 'callerEntryPoint'
+          ? 'errors:caller-entry-point'
+          : 'errors:unverified-entry-point',
+      ),
+      'buildApprovalTransaction',
+    );
   }
 }

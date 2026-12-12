@@ -1,4 +1,4 @@
-import { Args, Deploy, PublicKey, RpcClient, Transaction } from 'casper-js-sdk';
+import { Args, Deploy, EntryPointType, PublicKey, RpcClient, Transaction } from 'casper-js-sdk';
 
 import {
   createContractDeploy,
@@ -7,6 +7,7 @@ import {
   createWASMContractDeploy,
 } from './transactionBuilders';
 import * as transactionBuilders from './transactionBuilders';
+import * as entryPointTypeModule from '../../../utils/casperSdk/entry-point-type';
 import { DexContractRepository } from './index';
 import {
   CasperSdkNetworkName,
@@ -693,6 +694,16 @@ describe('DexContractRepository builders', () => {
   });
 
   describe('buildApprovalTransaction', () => {
+    let resolver: jest.SpyInstance;
+
+    beforeEach(() => {
+      resolver = jest
+        .spyOn(entryPointTypeModule, 'getTxTargetEntryPointType')
+        .mockResolvedValue(EntryPointType.Called);
+    });
+
+    afterEach(() => resolver.mockRestore());
+
     it('direct contract-package call: kind, entryPoint, args (spender + amount) and payment; no wasm fetched', async () => {
       const dexConfig = makeDexConfig();
       const spy = jest

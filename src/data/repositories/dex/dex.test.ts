@@ -1,9 +1,13 @@
 import { DexContractRepository } from './index';
+import { EntryPointType } from 'casper-js-sdk';
 import {
+  ApprovalEntryPointError,
   DexError,
   TradeContractPackageHash,
   WrappedCsprContractPackageHash,
 } from '../../../domain';
+
+import * as entryPointTypeModule from '../../../utils/casperSdk/entry-point-type';
 
 const mockSetReferrer = jest.fn();
 const mockSetCustomHeaders = jest.fn();
@@ -239,6 +243,9 @@ describe('DexContractRepository', () => {
     it('builds an approve of 0 to the trade contract', async () => {
       const repo = new DexContractRepository(GRPC_URL, DEX_CONFIG);
       const spy = jest.spyOn(repo, 'buildApprovalTransaction');
+      const resolver = jest
+        .spyOn(entryPointTypeModule, 'getTxTargetEntryPointType')
+        .mockResolvedValue(EntryPointType.Called);
 
       await repo.buildRevokeApprovalTransaction({
         network: 'mainnet',
@@ -248,6 +255,83 @@ describe('DexContractRepository', () => {
       });
 
       expect(spy).toHaveBeenCalledWith(expect.objectContaining({ amount: '0' }));
+      resolver.mockRestore();
+    });
+  });
+
+  describe('approval entry point guard', () => {
+    const CONTRACT_PACKAGE_HASH = 'ab'.repeat(32);
+    const approvalParams = (useTransactionV1: boolean) => ({
+      network: 'mainnet' as const,
+      publicKey: PUBLIC_KEY,
+      contractPackageHash: CONTRACT_PACKAGE_HASH,
+      amount: '1',
+      useTransactionV1,
+    });
+    const setup = (type: EntryPointType | null) => {
+      const repo = new DexContractRepository(GRPC_URL, DEX_CONFIG);
+      jest.spyOn(repo as any, '_getClient').mockReturnValue({});
+      const resolver = jest
+        .spyOn(entryPointTypeModule, 'getTxTargetEntryPointType')
+        .mockResolvedValue(type);
+
+      return { repo, resolver };
+    };
+
+    afterEach(() => jest.restoreAllMocks());
+
+    it('returns the V1 approval when the entry point is Called', async () => {
+      const { repo, resolver } = setup(EntryPointType.Called);
+
+      const result = await repo.buildApprovalTransaction(approvalParams(true));
+
+      expect(result.kind).toBe('approve');
+      expect(result.transaction).toBeDefined();
+      expect(resolver).toHaveBeenCalledTimes(1);
+      const checked = resolver.mock.calls[0][0];
+      expect(checked.entryPoint.customEntryPoint).toBe('approve');
+      expect(checked.target.stored?.id.byPackageHash?.addr.toHex()).toBe(CONTRACT_PACKAGE_HASH);
+    });
+
+    it('returns the Deploy approval when the entry point is Called', async () => {
+      const { repo, resolver } = setup(EntryPointType.Called);
+
+      const result = await repo.buildApprovalTransaction(approvalParams(false));
+
+      expect(result.kind).toBe('approve');
+      expect(result.deploy).toBeDefined();
+      expect(resolver).toHaveBeenCalledTimes(1);
+      expect(resolver.mock.calls[0][0].getDeploy()).toBeDefined();
+    });
+
+    it.each([
+      [EntryPointType.Caller, 'callerEntryPoint', 'errors:caller-entry-point'],
+      [EntryPointType.Session, 'callerEntryPoint', 'errors:caller-entry-point'],
+      [null, 'unverifiedEntryPoint', 'errors:unverified-entry-point'],
+    ])('rejects an approval when the resolver gives %s', async (type, reason, message) => {
+      const { repo } = setup(type);
+
+      const rejection = repo.buildApprovalTransaction(approvalParams(true));
+
+      await expect(rejection).rejects.toBeInstanceOf(ApprovalEntryPointError);
+      await expect(rejection).rejects.toMatchObject({
+        reason,
+        message,
+        type: 'buildApprovalTransaction',
+      });
+    });
+
+    it('rejects a revoke when the entry point is Caller', async () => {
+      const { repo } = setup(EntryPointType.Caller);
+
+      await expect(
+        repo.buildRevokeApprovalTransaction({
+          network: 'mainnet',
+          publicKey: PUBLIC_KEY,
+          contractPackageHash: CONTRACT_PACKAGE_HASH,
+          useTransactionV1: true,
+        }),
+      ).rejects.toBeInstanceOf(ApprovalEntryPointError);
     });
   });
 
