@@ -911,7 +911,11 @@ describe('transfer entry point guard', () => {
       }),
     ).resolves.toBe('submitted');
 
-    expect(resolver).toHaveBeenCalledWith(CONTRACT_PACKAGE_HASH, 'transfer_from', expect.anything());
+    expect(resolver).toHaveBeenCalledWith(
+      CONTRACT_PACKAGE_HASH,
+      'transfer_from',
+      expect.anything(),
+    );
     const [tx, options] = (signer.getSignedTransaction as jest.Mock).mock.calls[0];
     expect(tx.target.stored?.id.byPackageHash.version).toBe(4);
     expect(options.fallbackDeploy.session.storedVersionedContractByHash.version).toBe(4);

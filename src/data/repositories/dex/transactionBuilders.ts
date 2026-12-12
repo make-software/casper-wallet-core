@@ -40,11 +40,7 @@ export const createContractPackageCallTransaction = (params: {
 
   return new ContractCallBuilder()
     .from(PublicKey.fromHex(publicKey))
-    .byPackageHash(
-      contractPackageHash.replace('hash-', ''),
-      contractVersion,
-      protocolVersionMajor,
-    )
+    .byPackageHash(contractPackageHash.replace('hash-', ''), contractVersion, protocolVersionMajor)
     .entryPoint(entryPoint)
     .runtimeArgs(runtimeArgs)
     .chainName(chainName)
