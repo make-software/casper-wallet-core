@@ -7,6 +7,13 @@ import {
   type Transaction,
 } from 'casper-js-sdk';
 
+/** A stored entry point's type and the package version it was read from. */
+export interface IResolvedPackageEntryPoint {
+  entryPointType: EntryPointType;
+  contractVersion: number;
+  protocolVersionMajor: number;
+}
+
 /**
  * Entry point type of the stored contract `tx` calls, read from the node's latest state. A package
  * target uses its pinned version, else its highest enabled one. `null` when `tx` calls no stored
@@ -16,6 +23,24 @@ export async function getTxTargetEntryPointType(
   tx: Transaction,
   rpcClient: RpcClient,
 ): Promise<EntryPointType | null> {
+  return (await resolveTxTargetEntryPoint(tx, rpcClient))?.entryPointType ?? null;
+}
+
+/**
+ * {@link getTxTargetEntryPointType} with the package version the target resolves to;
+ * `packageVersion` is `null` for a contract hash or name target.
+ */
+export async function resolveTxTargetEntryPoint(
+  tx: Transaction,
+  rpcClient: RpcClient,
+): Promise<{
+  entryPointType: EntryPointType;
+  packageVersion: {
+    contractVersion: number;
+    protocolVersionMajor: number;
+    isLatest: boolean;
+  } | null;
+} | null> {
   const entryPointName = tx.entryPoint.customEntryPoint;
 
   if (!tx.target.stored?.id || !entryPointName) {
@@ -23,16 +48,78 @@ export async function getTxTargetEntryPointType(
   }
 
   try {
-    const contract = await readTargetContract(tx, rpcClient);
-    const entryPoint = contract?.entryPoints.find(ep => ep.name === entryPointName);
+    const target = await readTargetContract(tx, rpcClient);
+    const entryPoint = target?.contract.entryPoints.find(ep => ep.name === entryPointName);
 
-    return entryPoint?.entryPoint.entryPointType ?? null;
+    if (!target || !entryPoint) {
+      return null;
+    }
+
+    const { picked, latest } = target;
+
+    return {
+      entryPointType: entryPoint.entryPoint.entryPointType,
+      packageVersion: picked
+        ? {
+            contractVersion: picked.contractVersion,
+            protocolVersionMajor: picked.protocolVersionMajor,
+            isLatest:
+              latest?.contractVersion === picked.contractVersion &&
+              latest.protocolVersionMajor === picked.protocolVersionMajor,
+          }
+        : null,
+    };
   } catch {
     return null;
   }
 }
 
-async function readTargetContract(tx: Transaction, rpcClient: RpcClient): Promise<Contract | null> {
+/**
+ * Entry point `entryPointName` of the highest enabled version of package `contractPackageHash`
+ * (hex, no prefix); `null` when unreadable. Never throws.
+ */
+export async function resolvePackageEntryPoint(
+  contractPackageHash: string,
+  entryPointName: string,
+  rpcClient: RpcClient,
+): Promise<IResolvedPackageEntryPoint | null> {
+  try {
+    const contractPackage = (
+      await rpcClient.queryLatestGlobalState(`hash-${contractPackageHash}`, [])
+    ).storedValue.contractPackage;
+    const version = contractPackage && pickVersion(contractPackage, { protocolVersionMajor: null });
+
+    if (!version) {
+      return null;
+    }
+
+    const contract = (
+      await rpcClient.queryLatestGlobalState(`hash-${version.contractHash.hash.toHex()}`, [])
+    ).storedValue.contract;
+    const entryPoint = contract?.entryPoints.find(ep => ep.name === entryPointName);
+
+    return entryPoint
+      ? {
+          entryPointType: entryPoint.entryPoint.entryPointType,
+          contractVersion: version.contractVersion,
+          protocolVersionMajor: version.protocolVersionMajor,
+        }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+interface ITargetContract {
+  contract: Contract;
+  picked: ContractVersion | null;
+  latest: ContractVersion | null;
+}
+
+async function readTargetContract(
+  tx: Transaction,
+  rpcClient: RpcClient,
+): Promise<ITargetContract | null> {
   const id = tx.target.stored!.id;
   const read = async (key: string, path: string[] = []) =>
     (await rpcClient.queryLatestGlobalState(key, path)).storedValue;
@@ -40,12 +127,14 @@ async function readTargetContract(tx: Transaction, rpcClient: RpcClient): Promis
   const account =
     tx.initiatorAddr.publicKey?.accountHash().toHex() ?? tx.initiatorAddr.accountHash?.toHex();
 
-  if (id.byHash) {
-    return readContract(id.byHash.toHex());
-  }
+  if (id.byHash || id.byName) {
+    const contract = id.byHash
+      ? await readContract(id.byHash.toHex())
+      : account
+        ? ((await read(`account-hash-${account}`, [id.byName!])).contract ?? null)
+        : null;
 
-  if (id.byName) {
-    return account ? ((await read(`account-hash-${account}`, [id.byName])).contract ?? null) : null;
+    return contract && { contract, picked: null, latest: null };
   }
 
   let contractPackage: ContractPackage | undefined;
@@ -60,9 +149,21 @@ async function readTargetContract(tx: Transaction, rpcClient: RpcClient): Promis
     pinned = id.byPackageName;
   }
 
-  const version = contractPackage && pinned && pickVersion(contractPackage, pinned);
+  const picked = contractPackage && pinned && pickVersion(contractPackage, pinned);
 
-  return version ? readContract(version.contractHash.hash.toHex()) : null;
+  if (!contractPackage || !picked) {
+    return null;
+  }
+
+  const contract = await readContract(picked.contractHash.hash.toHex());
+
+  return (
+    contract && {
+      contract,
+      picked,
+      latest: pickVersion(contractPackage, { protocolVersionMajor: null }),
+    }
+  );
 }
 
 function pickVersion(

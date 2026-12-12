@@ -17,7 +17,11 @@ import {
   Transaction,
 } from 'casper-js-sdk';
 
-import { getTxTargetEntryPointType } from './entry-point-type';
+import {
+  getTxTargetEntryPointType,
+  resolvePackageEntryPoint,
+  resolveTxTargetEntryPoint,
+} from './entry-point-type';
 
 const SENDER = PublicKey.fromHex('01' + '11'.repeat(32));
 const SENDER_ACCOUNT = `account-hash-${SENDER.accountHash().toHex()}`;
@@ -305,5 +309,111 @@ describe('getTxTargetEntryPointType', () => {
 
     await expect(getTxTargetEntryPointType(tx, node.client)).resolves.toBeNull();
     expect(node.queries).toEqual([]);
+  });
+});
+
+describe('resolvePackageEntryPoint', () => {
+  it('reads the highest version of a package', async () => {
+    const node = fakeNode(TWO_VERSIONS);
+
+    await expect(resolvePackageEntryPoint(PACKAGE, 'transfer', node.client)).resolves.toEqual({
+      entryPointType: EntryPointType.Caller,
+      contractVersion: 2,
+      protocolVersionMajor: 2,
+    });
+  });
+
+  it('skips a disabled latest version', async () => {
+    const node = fakeNode({
+      ...TWO_VERSIONS,
+      [at(`hash-${PACKAGE}`)]: contractPackage(
+        [
+          [1, C1],
+          [2, C2],
+        ],
+        [[2, 2]],
+      ),
+    });
+
+    await expect(resolvePackageEntryPoint(PACKAGE, 'transfer', node.client)).resolves.toEqual({
+      entryPointType: EntryPointType.Called,
+      contractVersion: 1,
+      protocolVersionMajor: 2,
+    });
+  });
+
+  it('gives null when the entry point is missing', async () => {
+    const node = fakeNode({
+      ...TWO_VERSIONS,
+      [at(`hash-${C2}`)]: contract([['approve', 'Called']]),
+    });
+
+    await expect(resolvePackageEntryPoint(PACKAGE, 'transfer', node.client)).resolves.toBeNull();
+  });
+
+  it('gives null when the node answers with an error', async () => {
+    await expect(
+      resolvePackageEntryPoint(PACKAGE, 'transfer', fakeNode({}).client),
+    ).resolves.toBeNull();
+  });
+});
+
+describe('resolveTxTargetEntryPoint', () => {
+  it('reports an unpinned package call as the latest version', async () => {
+    const node = fakeNode(TWO_VERSIONS);
+
+    await expect(
+      resolveTxTargetEntryPoint(
+        call(b => b.byPackageHash(PACKAGE)),
+        node.client,
+      ),
+    ).resolves.toEqual({
+      entryPointType: EntryPointType.Caller,
+      packageVersion: { contractVersion: 2, protocolVersionMajor: 2, isLatest: true },
+    });
+  });
+
+  it('reports a call pinned to the latest version as latest', async () => {
+    const node = fakeNode(TWO_VERSIONS);
+    const result = await resolveTxTargetEntryPoint(
+      call(b => b.byPackageHash(PACKAGE, 2, 2)),
+      node.client,
+    );
+
+    expect(result?.packageVersion?.isLatest).toBe(true);
+  });
+
+  it('reports a call pinned to an older version as not latest', async () => {
+    const node = fakeNode(TWO_VERSIONS);
+
+    await expect(
+      resolveTxTargetEntryPoint(
+        call(b => b.byPackageHash(PACKAGE, 1)),
+        node.client,
+      ),
+    ).resolves.toEqual({
+      entryPointType: EntryPointType.Called,
+      packageVersion: { contractVersion: 1, protocolVersionMajor: 2, isLatest: false },
+    });
+  });
+
+  it('gives a null package version for a contract hash target', async () => {
+    const node = fakeNode(TWO_VERSIONS);
+
+    await expect(
+      resolveTxTargetEntryPoint(
+        call(b => b.byHash(C1)),
+        node.client,
+      ),
+    ).resolves.toEqual({ entryPointType: EntryPointType.Called, packageVersion: null });
+  });
+
+  it('gives null when the target cannot be read', async () => {
+    await expect(
+      resolveTxTargetEntryPoint(
+        call(b => b.byHash(C1)),
+        fakeNode({}).client,
+      ),
+    ).resolves.toBeNull();
   });
 });
