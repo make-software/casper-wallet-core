@@ -32,7 +32,12 @@ export class InvalidSignatureRequestError extends TxSignatureRequestError {
 }
 
 export class InvalidTransactionJsonError extends TxSignatureRequestError {
-  constructor(message?: string) {
-    super(new Error(message ?? 'errors:invalid-transaction-json-error'), 'invalidSignatureRequest');
+  /** `cause` explains the rejection on `sourceError.cause`, leaving the i18n `message` intact. */
+  constructor(message?: string, cause?: unknown) {
+    const text = message ?? 'errors:invalid-transaction-json-error';
+    super(
+      cause === undefined ? new Error(text) : new Error(text, { cause }),
+      'invalidSignatureRequest',
+    );
   }
 }

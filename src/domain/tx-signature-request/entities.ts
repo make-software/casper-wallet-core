@@ -31,7 +31,10 @@ export interface ITxSignatureRequest extends IEntity {
   readonly paymentAmount: string;
   readonly formattedPaymentAmount: string;
   readonly fiatPaymentAmount: string;
-  /** Payment as a known amount or a pricing mode. Without a known amount the three strings above are `'N/A'`, `'N/A'`, `''`. */
+  /**
+   * Payment as a known amount or a pricing mode. With a known amount the three strings above are its
+   * `max*` fields; without one they are `'N/A'`, `'N/A'`, `''`.
+   */
   readonly payment: ITxSignatureRequestPayment;
 
   // PK
@@ -266,7 +269,7 @@ export interface ITxSignatureRequestAmountPayment extends Pick<
   'decimals' | 'symbol' | 'amount' | 'decimalAmount' | 'formattedDecimalAmount' | 'fiatAmount'
 > {
   readonly kind: 'amount';
-  /** Highest gas price the signer accepts; a Deploy's header `gas_price`. */
+  /** Highest gas price the signer accepts, at least 1; a Deploy's header `gas_price`. */
   readonly gasPriceTolerance: number;
   readonly maxAmount: string;
   readonly maxDecimalAmount: string;
@@ -288,10 +291,10 @@ export interface ITxSignatureRequestPrepaidPayment {
 }
 
 /**
- * Payment whose amount cannot be known from the transaction.
- * `customPayment`: a Deploy with payment code, or a TransactionV1 with `standard_payment: false`;
- * the payment code decides what it pays.
- * `unreadableAmount`: a missing, mistyped or out-of-range amount, or no single pricing mode.
+ * Payment whose amount cannot be known. `customPayment`: a Deploy with payment code, or a
+ * TransactionV1 with `standard_payment: false`; the payment code decides what it pays.
+ * `unreadableAmount`: a missing, mistyped or out-of-range amount or gas price tolerance, no single
+ * pricing mode, or a native transfer outside mainnet and testnet.
  */
 export interface ITxSignatureRequestUnknownPayment {
   readonly kind: 'unknown';

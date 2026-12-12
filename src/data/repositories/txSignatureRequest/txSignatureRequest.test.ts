@@ -9,12 +9,17 @@ import { blake2b } from '@noble/hashes/blake2';
 import {
   Args,
   CLValue,
+  ContractCallBuilder,
   Conversions,
   Deploy,
   DeployHeader,
   ExecutableDeployItem,
+  FixedMode,
   PublicKey,
+  StoredContractByName,
   Transaction,
+  TransactionV1,
+  TransactionV1Payload,
   TransferDeployItem,
 } from 'casper-js-sdk';
 import {
@@ -125,47 +130,96 @@ describe('TxSignatureRequestRepository', () => {
     );
   });
 
-  describe('a Deploy item whose JSON sets more than one variant', () => {
+  describe('a transaction item that sets more than one variant', () => {
     const sender = PublicKey.fromHex('01' + '11'.repeat(32));
-    const wasm = ExecutableDeployItem.newModuleBytes(
-      new Uint8Array([0, 97, 115, 109]),
-      Args.fromMap({ amount: CLValue.newCLUInt512('5'), target: CLValue.newCLPublicKey(sender) }),
-    );
-    const transfer = new ExecutableDeployItem();
-    transfer.transfer = TransferDeployItem.newTransfer('5', sender, undefined, 1);
+    const wasm = () =>
+      ExecutableDeployItem.newModuleBytes(
+        new Uint8Array([0, 97, 115, 109]),
+        Args.fromMap({
+          amount: CLValue.newCLUInt512('5'),
+          target: CLValue.newCLPublicKey(sender),
+        }),
+      );
 
     const deployJson = (payment: ExecutableDeployItem, session: ExecutableDeployItem) => {
       const header = DeployHeader.default();
       header.account = sender;
       header.chainName = 'casper-test';
-      return Deploy.toJSON(Deploy.makeDeploy(header, payment, session)) as {
-        payment: Record<string, unknown>;
-        session: Record<string, unknown>;
-      };
+      return Deploy.toJSON(Deploy.makeDeploy(header, payment, session));
     };
 
-    it('rejects a session that adds a Transfer to signed wasm', async () => {
-      const json = deployJson(ExecutableDeployItem.standardPayment('1000000000000'), wasm);
-      json.session.Transfer = deployJson(wasm, transfer).session.Transfer;
+    const prepare = (transactionJson: unknown) =>
+      buildRepo().repo.prepareSignatureRequest({
+        transactionJson: transactionJson as never,
+        signingPublicKeyHex: SIGNING_KEY,
+      });
+
+    it('rejects a Deploy whose session sets both wasm and a Transfer', async () => {
+      const session = wasm();
+      session.transfer = TransferDeployItem.newTransfer('5', sender, undefined, 1);
 
       await expect(
-        buildRepo().repo.prepareSignatureRequest({
-          transactionJson: json as never,
-          signingPublicKeyHex: SIGNING_KEY,
-        }),
+        prepare(deployJson(ExecutableDeployItem.standardPayment('1000000000000'), session)),
       ).rejects.toBeInstanceOf(InvalidTransactionJsonError);
     });
 
-    it('rejects a payment that adds a stored contract to module bytes', async () => {
-      const json = deployJson(ExecutableDeployItem.standardPayment('1000000000'), wasm);
-      json.payment.StoredContractByName = { name: 'pay', entry_point: 'call', args: [] };
+    it('rejects a Deploy whose payment sets both module bytes and a stored contract', async () => {
+      const payment = ExecutableDeployItem.standardPayment('1000000000');
+      payment.storedContractByName = new StoredContractByName('pay', 'call', Args.fromMap({}));
+
+      await expect(prepare(deployJson(payment, wasm()))).rejects.toBeInstanceOf(
+        InvalidTransactionJsonError,
+      );
+    });
+
+    it('rejects a TransactionV1 whose pricing mode sets both PaymentLimited and Fixed', async () => {
+      const base = new ContractCallBuilder()
+        .byPackageHash('cc'.repeat(32))
+        .entryPoint('approve')
+        .from(sender)
+        .chainName('casper-test')
+        .payment(500_000_000_000_000, 1)
+        .runtimeArgs(Args.fromMap({}))
+        .build();
+      const fixed = new FixedMode();
+      fixed.gasPriceTolerance = 1;
+      fixed.additionalComputationFactor = 0;
+      const pricingMode = base.pricingMode;
+      pricingMode.fixed = fixed;
+      const payload = TransactionV1Payload.build({
+        initiatorAddr: base.initiatorAddr,
+        args: base.args,
+        ttl: base.ttl,
+        entryPoint: base.entryPoint,
+        pricingMode,
+        timestamp: base.timestamp,
+        transactionTarget: base.target,
+        scheduling: base.scheduling,
+        chainName: 'casper-test',
+      });
 
       await expect(
-        buildRepo().repo.prepareSignatureRequest({
-          transactionJson: json as never,
-          signingPublicKeyHex: SIGNING_KEY,
-        }),
+        prepare(TransactionV1.toJSON(TransactionV1.makeTransactionV1(payload))),
       ).rejects.toBeInstanceOf(InvalidTransactionJsonError);
+    });
+
+    it('names the ambiguity as the source of the rejection', async () => {
+      const session = wasm();
+      session.transfer = TransferDeployItem.newTransfer('5', sender, undefined, 1);
+
+      const error: InvalidTransactionJsonError = await prepare(
+        deployJson(ExecutableDeployItem.standardPayment('1000000000000'), session),
+      ).then(
+        () => {
+          throw new Error('expected a rejection');
+        },
+        (e: InvalidTransactionJsonError) => e,
+      );
+
+      expect(error.message).toBe('errors:invalid-transaction-json-error');
+      expect(((error.sourceError as Error).cause as Error).message).toMatch(
+        /more than one variant/,
+      );
     });
   });
 

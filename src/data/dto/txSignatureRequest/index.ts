@@ -4,5 +4,5 @@ export {
   getWasmProxyContractPackageHash,
   checkIsWasmProxyTx,
   getAccountHashesFromTxSignatureRequest,
-  isUnambiguousDeploy,
+  isUnambiguousTransaction,
 } from './common';

@@ -693,7 +693,7 @@ describe('TxSignatureRequestDto — payment', () => {
     });
   });
 
-  it('shows the bare amount, not the maximum, when the gas price tolerance is above 1', () => {
+  it('shows the maximum, not the bare amount, when the gas price tolerance is above 1', () => {
     const tx = new ContractCallBuilder()
       .byPackageHash('cc'.repeat(32))
       .entryPoint('approve')
@@ -704,9 +704,9 @@ describe('TxSignatureRequestDto — payment', () => {
       .build();
 
     expect(baseDto('cspr-native-transfer', { tx })).toMatchObject({
-      paymentAmount: '2500000000',
-      formattedPaymentAmount: '2.5',
-      fiatPaymentAmount: getCsprFiatAmount('2500000000', '0.05'),
+      paymentAmount: '5000000000',
+      formattedPaymentAmount: '5',
+      fiatPaymentAmount: getCsprFiatAmount('5000000000', '0.05'),
     });
   });
 

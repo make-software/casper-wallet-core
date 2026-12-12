@@ -7,8 +7,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased] — Payment display: pricing modes and custom payment
 
 **Release with the app update.** `formattedPaymentAmount` is now `'N/A'` for Fixed, Prepaid and
-unknown payments, so an app that appends ` CSPR` to it shows "N/A CSPR". Render the fee from
-`payment.kind`, and show the most the signer authorises from `payment.maxAmount` fields.
+unknown payments, so an app that appends ` CSPR` to it shows "N/A CSPR". With a known amount the
+three payment strings now hold the maximum fee (`amount × gasPriceTolerance`), not the gas limit.
+Render the fee from `payment.kind`.
 
 ### Added
 
@@ -23,25 +24,35 @@ unknown payments, so an app that appends ` CSPR` to it shows "N/A CSPR". Render 
 
 ### Changed
 
+- With a known amount, `paymentAmount`, `formattedPaymentAmount` and `fiatPaymentAmount` are the
+  maximum fee (`payment.maxAmount` and its decimal and fiat forms); they were the gas limit, which
+  understates the fee whenever the gas price tolerance is above 1.
 - Without a known amount, `formattedPaymentAmount` is `'N/A'` (it was `'0'`) and
   `fiatPaymentAmount` is `''`. A Fixed or Prepaid request with a fiat rate no longer throws.
+- A gas price tolerance below 1 (a TransactionV1 `gas_price_tolerance` or a Deploy header
+  `gas_price` of `0`) has no known amount (`reason: 'unreadableAmount'`), instead of a `0` maximum.
 - A Deploy with custom payment (payment code or a stored-contract payment) and a TransactionV1
   with `standard_payment: false`, native transfers included, have no known amount
   (`reason: 'customPayment'`), even with an `amount` argument: the node charges what the payment
   code deposits. A TransactionV1 with `standard_payment: false` showed its `payment_amount`.
 - A Deploy's standard payment is read exactly from its `amount` argument, also above 2^53 motes;
   a missing or non-U512 `amount` is unknown, not `0`.
-- A native CSPR transfer with standard payment is charged the network transfer cost
-  (`NATIVE_TRANSFER_GAS_LIMIT`, 0.1 CSPR at gas price 1), not the payment it states: the node
-  charges that cost instead.
+- A native CSPR transfer with standard payment on mainnet or testnet is charged the network
+  transfer cost (`NATIVE_TRANSFER_GAS_LIMIT`, 0.1 CSPR at gas price 1), not the payment it states:
+  the node charges that cost instead. On any other network it has no known amount
+  (`reason: 'unreadableAmount'`).
 - A TransactionV1 PaymentLimited amount of `0` is a known `'0'` (it was `'N/A'`).
 - A pricing mode with more than one variant set (for example PaymentLimited and Fixed) is
   unknown (`reason: 'unreadableAmount'`); it showed the PaymentLimited amount, or `'N/A'` when that
   was 0 or absent.
 - `prepareSignatureRequest` rejects with `InvalidTransactionJsonError` a Deploy whose session or
-  payment JSON sets more than one variant (for example `ModuleBytes` and `Transfer`). The SDK showed
-  it as the variant it reads first, which can differ from the one that is signed: a wasm Deploy
-  appeared as a native transfer with a 0.1 CSPR fee.
+  payment JSON sets more than one variant (for example `ModuleBytes` and `Transfer`), and a
+  TransactionV1 whose pricing mode sets more than one (for example `PaymentLimited` and `Fixed`).
+  The SDK showed it as the variant it reads first, which can differ from the one that is signed: a
+  wasm Deploy appeared as a native transfer with a 0.1 CSPR fee, and a PaymentLimited fee was
+  hidden as N/A. The error's `sourceError.cause` names the reason; `message` is unchanged.
+- `InvalidTransactionJsonError` takes an optional second argument, `cause`, kept on
+  `sourceError.cause`.
 
 ## [Unreleased] — Native and system-contract actions: auction arguments, reservations, Burn, hash-only classification
 

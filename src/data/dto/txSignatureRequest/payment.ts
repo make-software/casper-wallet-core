@@ -1,26 +1,33 @@
 import { AmountDecimal } from '../../../utils/decimal';
 import { Transaction, TransactionEntryPointEnum, TypeID } from 'casper-js-sdk';
-import { CSPR_COIN, ITxSignatureRequestPayment, NATIVE_TRANSFER_GAS_LIMIT } from '../../../domain';
+import {
+  CasperNetwork,
+  CSPR_COIN,
+  ITxSignatureRequestPayment,
+  NATIVE_TRANSFER_GAS_LIMIT,
+} from '../../../domain';
+import { Maybe } from '../../../typings';
 import { formatTokenBalance, getDecimalTokenBalance } from '../../../utils';
 import { getCsprFiatAmount } from '../common';
-import { isUnambiguousDeploy } from './common';
+import { isUnambiguousTransaction } from './common';
 
 const UNREADABLE: ITxSignatureRequestPayment = { kind: 'unknown', reason: 'unreadableAmount' };
 
 /**
  * Payment of `tx`; never throws. Without standard payment it is unknown (`customPayment`). A
  * Deploy's amount is read exactly from its payment `amount` argument; a native transfer's is the
- * network transfer cost, whatever payment it states.
+ * mainnet/testnet transfer cost whatever payment it states, and unknown on any other network.
  */
 export function getTxSignatureRequestPayment(
   tx: Transaction,
   csprFiatRate: string,
+  network: Maybe<CasperNetwork>,
 ): ITxSignatureRequestPayment {
-  const { paymentLimited, fixed, prepaid } = tx.pricingMode;
-
-  if ([paymentLimited, fixed, prepaid].filter(Boolean).length > 1) {
+  if (!isUnambiguousTransaction(tx)) {
     return UNREADABLE;
   }
+
+  const { paymentLimited, fixed, prepaid } = tx.pricingMode;
 
   if (fixed) {
     return {
@@ -38,19 +45,21 @@ export function getTxSignatureRequestPayment(
     return UNREADABLE;
   }
 
-  const deploy = tx.getDeploy();
-
-  if (deploy && !isUnambiguousDeploy(deploy)) {
-    return UNREADABLE;
-  }
-
   if (!paymentLimited.standardPayment) {
     return { kind: 'unknown', reason: 'customPayment' };
   }
 
-  if (tx.entryPoint.type === TransactionEntryPointEnum.Transfer && tx.target.native) {
-    return amountPayment(NATIVE_TRANSFER_GAS_LIMIT, paymentLimited.gasPriceTolerance, csprFiatRate);
+  if (!Number.isInteger(paymentLimited.gasPriceTolerance) || paymentLimited.gasPriceTolerance < 1) {
+    return UNREADABLE;
   }
+
+  if (tx.entryPoint.type === TransactionEntryPointEnum.Transfer && tx.target.native) {
+    return network === 'mainnet' || network === 'testnet'
+      ? amountPayment(NATIVE_TRANSFER_GAS_LIMIT, paymentLimited.gasPriceTolerance, csprFiatRate)
+      : UNREADABLE;
+  }
+
+  const deploy = tx.getDeploy();
 
   if (deploy) {
     const amount = deploy.payment.getArgs().getByName('amount');

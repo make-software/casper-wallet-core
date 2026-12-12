@@ -33,7 +33,7 @@ import {
   checkIsWasmProxyTx,
   getAccountHashesFromTxSignatureRequest,
   getWasmProxyContractPackageHash,
-  isUnambiguousDeploy,
+  isUnambiguousTransaction,
   TxSignatureRequestDto,
 } from '../../dto';
 import { blake2b } from '@noble/hashes/blake2';
@@ -60,10 +60,12 @@ export class TxSignatureRequestRepository implements ITxSignatureRequestReposito
   }: IPrepareSignatureRequestParams): Promise<ITxSignatureRequest> {
     try {
       const tx = Transaction.fromJSON(transactionJson);
-      const deploy = tx.getDeploy();
 
-      if (deploy && !isUnambiguousDeploy(deploy)) {
-        throw new InvalidTransactionJsonError();
+      if (!isUnambiguousTransaction(tx)) {
+        throw new InvalidTransactionJsonError(
+          undefined,
+          new Error('Transaction item or pricing mode sets more than one variant'),
+        );
       }
 
       const network = getCasperNetworkByChainName(tx.chainName as CasperNetworkName);

@@ -285,10 +285,21 @@ function findAccountLinksOnArgs(argsMap: Record<string, ITxSignatureRequestArg>)
 }
 
 /**
- * Whether the Deploy's session and payment each set exactly one variant. The SDK reads a
- * multi-variant item's JSON differently from the bytes it hashes, so such a Deploy cannot be shown.
+ * Whether a Deploy's session and payment each set exactly one variant and the pricing mode sets at
+ * most one. The SDK reads a multi-variant item's JSON differently from the bytes it hashes, so such
+ * a transaction cannot be shown.
  */
-export function isUnambiguousDeploy(deploy: Deploy): boolean {
+export function isUnambiguousTransaction(tx: Transaction): boolean {
+  const { paymentLimited, fixed, prepaid } = tx.pricingMode;
+  const deploy = tx.getDeploy();
+
+  return (
+    [paymentLimited, fixed, prepaid].filter(Boolean).length <= 1 &&
+    (!deploy || isUnambiguousDeploy(deploy))
+  );
+}
+
+function isUnambiguousDeploy(deploy: Deploy): boolean {
   return hasOneVariant(deploy.session) && hasOneVariant(deploy.payment);
 }
 

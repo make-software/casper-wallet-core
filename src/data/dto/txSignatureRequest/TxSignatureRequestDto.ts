@@ -84,11 +84,11 @@ export class TxSignatureRequestDto implements ITxSignatureRequest {
     this.senderKey = this.senderAccountInfo?.publicKey || senderKey;
     this.senderKeyType = this.senderAccountInfo?.publicKey ? 'publicKey' : senderKeyType;
 
-    this.payment = getTxSignatureRequestPayment(tx, csprFiatRate);
-    this.paymentAmount = this.payment.kind === 'amount' ? this.payment.amount : 'N/A';
+    this.payment = getTxSignatureRequestPayment(tx, csprFiatRate, network);
+    this.paymentAmount = this.payment.kind === 'amount' ? this.payment.maxAmount : 'N/A';
     this.formattedPaymentAmount =
-      this.payment.kind === 'amount' ? this.payment.formattedDecimalAmount : 'N/A';
-    this.fiatPaymentAmount = this.payment.kind === 'amount' ? this.payment.fiatAmount : '';
+      this.payment.kind === 'amount' ? this.payment.formattedMaxDecimalAmount : 'N/A';
+    this.fiatPaymentAmount = this.payment.kind === 'amount' ? this.payment.maxFiatAmount : '';
 
     this.memo = getTxMemo(tx);
     this.signaturesCollected = getSignaturesCollected(tx, accountInfoMap, rpcAccountInfo);
