@@ -203,11 +203,11 @@ export function getTxSignatureRequestAction(
       if (isWasmProxyTx) {
         return (
           getTxSignatureRequestWasmProxyAction(tx, csprFiatRate, accountInfoMap, contractPackage) ??
-          getTxSignatureRequestWasmAction(tx, accountInfoMap)
+          getTxSignatureRequestWasmAction(tx, csprFiatRate, accountInfoMap)
         );
       }
 
-      return getTxSignatureRequestWasmAction(tx, accountInfoMap);
+      return getTxSignatureRequestWasmAction(tx, csprFiatRate, accountInfoMap);
     }
 
     case TransactionEntryPointEnum.Custom: {

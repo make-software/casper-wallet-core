@@ -895,3 +895,113 @@ describe('TxSignatureRequestDto — account authority', () => {
     ).toEqual(['customPayment', 'callerEntryPoint']);
   });
 });
+
+describe('TxSignatureRequestDto — WASM spending limit', () => {
+  const SENDER = PublicKey.fromHex('01' + '11'.repeat(32));
+  const WASM = new Uint8Array([0, 97, 115, 109]);
+
+  const sessionTx = (args: Args, paymentLimited?: [number, boolean]) => {
+    const base = new SessionBuilder()
+      .from(SENDER)
+      .wasm(WASM)
+      .runtimeArgs(args)
+      .chainName('casper-test')
+      .payment(5_000_000_000)
+      .build();
+
+    if (!paymentLimited) {
+      return base;
+    }
+
+    const mode = new PaymentLimitedMode();
+    mode.paymentAmount = paymentLimited[0];
+    mode.gasPriceTolerance = 1;
+    mode.standardPayment = paymentLimited[1];
+    const pricingMode = new PricingMode();
+    pricingMode.paymentLimited = mode;
+
+    return Transaction.fromTransactionV1(
+      TransactionV1.makeTransactionV1(
+        TransactionV1Payload.build({
+          initiatorAddr: base.initiatorAddr,
+          args: base.args,
+          ttl: base.ttl,
+          entryPoint: base.entryPoint,
+          pricingMode,
+          timestamp: base.timestamp,
+          transactionTarget: base.target,
+          scheduling: base.scheduling,
+          chainName: 'casper-test',
+        }),
+      ),
+    );
+  };
+
+  const wasmAction = (tx: Transaction, csprFiatRate = '0.05') => {
+    const { action } = baseDto('wasm-session', { tx, csprFiatRate });
+    if (!isTxSignatureRequestWasmAction(action)) {
+      throw new Error(`expected WASM, got ${action.type}`);
+    }
+    return action;
+  };
+
+  it('reads a U512 amount as the spending limit', () => {
+    const tx = sessionTx(Args.fromMap({ amount: CLValue.newCLUInt512('2500000000') }));
+
+    expect(wasmAction(tx).spendingLimit).toEqual({
+      amount: '2500000000',
+      decimalAmount: '2.5',
+      formattedDecimalAmount: '2.5',
+      fiatAmount: getCsprFiatAmount('2500000000', '0.05'),
+      decimals: 9,
+      symbol: 'CSPR',
+    });
+  });
+
+  it('reads a U64 amount', () => {
+    const tx = sessionTx(Args.fromMap({ amount: CLValue.newCLUint64('7000000000') }));
+
+    expect(wasmAction(tx).spendingLimit?.amount).toBe('7000000000');
+  });
+
+  it.each([
+    ['no amount', Args.fromMap({})],
+    ['a U256 amount', Args.fromMap({ amount: CLValue.newCLUInt256('5') })],
+    ['a String amount', Args.fromMap({ amount: CLValue.newCLString('5') })],
+  ])('gives a limit of 0 for %s', (_, args) => {
+    expect(wasmAction(sessionTx(args)).spendingLimit?.amount).toBe('0');
+  });
+
+  it('gives no fiat amount without a rate', () => {
+    const tx = sessionTx(Args.fromMap({ amount: CLValue.newCLUInt512('2500000000') }));
+
+    expect(wasmAction(tx, '0').spendingLimit?.fiatAmount).toBe('');
+  });
+
+  it('gives no limit for a TransactionV1 without standard payment', () => {
+    const tx = sessionTx(Args.fromMap({ amount: CLValue.newCLUInt512('2500000000') }), [
+      5_000_000_000,
+      false,
+    ]);
+
+    expect(wasmAction(tx).spendingLimit).toBeNull();
+  });
+
+  it('gives no limit for a Deploy with custom payment', () => {
+    const header = DeployHeader.default();
+    header.account = SENDER;
+    header.chainName = 'casper-test';
+    const tx = Transaction.fromDeploy(
+      Deploy.makeDeploy(
+        header,
+        ExecutableDeployItem.newModuleBytes(WASM, Args.fromMap({})),
+        ExecutableDeployItem.newModuleBytes(
+          WASM,
+          Args.fromMap({ amount: CLValue.newCLUInt512('1000000000') }),
+        ),
+      ),
+    );
+
+    expect(wasmAction(tx).spendingLimit).toBeNull();
+  });
+});

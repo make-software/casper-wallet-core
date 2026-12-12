@@ -329,10 +329,21 @@ export type ITxSignatureRequestArgType =
   | 'resultErr'
   | 'tuple';
 
+/** CSPR, in motes and display forms. */
+export type ITxSignatureRequestCsprAmount = Pick<
+  INativeCsprDeploy,
+  'decimals' | 'symbol' | 'amount' | 'decimalAmount' | 'formattedDecimalAmount' | 'fiatAmount'
+>;
+
 export interface ITxSignatureRequestWasmAction extends ITxSignatureRequestAction {
   readonly type: 'WASM';
   readonly args: Record<string, ITxSignatureRequestArg>;
   readonly washHash: string;
+  /**
+   * Most CSPR the code may spend from the signer's main purse: its `amount` argument when U512 or
+   * U64, else 0. `null` under custom payment, where the node replaces `amount`.
+   */
+  readonly spendingLimit: Maybe<ITxSignatureRequestCsprAmount>;
 }
 
 export interface ITxSignatureRequestWasmProxyAction extends ITxSignatureRequestAction {
