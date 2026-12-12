@@ -433,8 +433,18 @@ describe('getTxSignatureRequestAction — target version', () => {
       .runtimeArgs(Args.fromMap(args))
       .build();
 
-  const actionFor = (tx: Transaction, typeId: number) =>
-    getTxSignatureRequestAction(tx, '0', 'testnet', sender.toHex(), {}, pkg(typeId), null, false);
+  const actionFor = (tx: Transaction, typeId: number, isLatest?: boolean) =>
+    getTxSignatureRequestAction(
+      tx,
+      '0',
+      'testnet',
+      sender.toHex(),
+      {},
+      pkg(typeId),
+      null,
+      false,
+      isLatest,
+    );
 
   it('classifies an unpinned package call by the latest version type', () => {
     const action = actionFor(
@@ -459,6 +469,32 @@ describe('getTxSignatureRequestAction — target version', () => {
 
     expect(tx.target.stored?.id?.byPackageHash?.protocolVersionMajor).toBe(1);
     expect(isTxSignatureRequestUnknownContractAction(actionFor(tx, 2))).toBe(true);
+  });
+
+  it('keeps the CEP18 card for a call pinned to the latest package version', () => {
+    const action = actionFor(
+      build(b => b.byPackageHash(PACKAGE_HASH, 2, 2), 'transfer'),
+      2,
+      true,
+    );
+    expect(action.type).toBe('CEP18');
+  });
+
+  it('shows a call pinned to an older package version as unknown when not latest', () => {
+    const action = actionFor(
+      build(b => b.byPackageHash(PACKAGE_HASH, 2, 2), 'transfer'),
+      2,
+      false,
+    );
+    expect(isTxSignatureRequestUnknownContractAction(action)).toBe(true);
+  });
+
+  it('shows a pinned call as unknown when the latest version was not read', () => {
+    const action = actionFor(
+      build(b => b.byPackageHash(PACKAGE_HASH, 2, 2), 'transfer'),
+      2,
+    );
+    expect(isTxSignatureRequestUnknownContractAction(action)).toBe(true);
   });
 
   it('shows a call by contract hash as an unknown contract call, not CEP18', () => {

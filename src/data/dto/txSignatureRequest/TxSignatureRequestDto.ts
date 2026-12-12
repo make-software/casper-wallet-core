@@ -58,6 +58,8 @@ export interface TxSignatureRequestDtoProps {
   isWasmProxyOnApi: Maybe<boolean>;
   /** Type of the called stored entry point, from the node; omitted or `null` when not read. */
   targetEntryPointType?: Maybe<EntryPointType>;
+  /** From the node: `true` lets a call pinned to the package's latest version keep its card. */
+  targetIsLatestPackageVersion?: boolean;
 }
 
 export class TxSignatureRequestDto implements ITxSignatureRequest {
@@ -72,6 +74,7 @@ export class TxSignatureRequestDto implements ITxSignatureRequest {
     rpcAccountInfo,
     isWasmProxyOnApi,
     targetEntryPointType = null,
+    targetIsLatestPackageVersion = false,
   }: TxSignatureRequestDtoProps) {
     this.txHash = tx.hash.toHex();
     this.id = this.txHash;
@@ -124,6 +127,7 @@ export class TxSignatureRequestDto implements ITxSignatureRequest {
       contractPackage,
       collectionContractPackage,
       isWasmProxyOnApi ?? false,
+      targetIsLatestPackageVersion,
     );
   }
 
@@ -162,9 +166,10 @@ export function getTxSignatureRequestAction(
   contractPackage: Maybe<IContractPackage>,
   collectionContractPackage: Maybe<IContractPackage>,
   isWasmProxyOnApi: boolean,
+  targetIsLatestPackageVersion = false,
 ): ITxSignatureRequestActionUnion {
   const entryPointType: TransactionEntryPointEnum = tx.entryPoint.type;
-  const contractTypeId = callsLatestPackageVersion(tx)
+  const contractTypeId = callsLatestPackageVersion(tx, targetIsLatestPackageVersion)
     ? contractPackage?.latestVersionContractTypeId
     : null;
 
@@ -286,11 +291,15 @@ function hasCep18Amount(tx: Transaction): boolean {
   return !amount || CEP18_AMOUNT_TYPES.includes(amount.type.getTypeID());
 }
 
-function callsLatestPackageVersion(tx: Transaction): boolean {
+function callsLatestPackageVersion(tx: Transaction, pinnedIsLatest: boolean): boolean {
   const byPackageHash = tx.target.stored?.id?.byPackageHash;
 
+  if (!byPackageHash) {
+    return false;
+  }
+
   return (
-    !!byPackageHash && byPackageHash.version == null && byPackageHash.protocolVersionMajor == null
+    pinnedIsLatest || (byPackageHash.version == null && byPackageHash.protocolVersionMajor == null)
   );
 }
 

@@ -30,7 +30,7 @@ import {
 } from 'casper-js-sdk';
 import { IOdraWasmProxyCloud } from './types';
 import { getCasperNetworkByChainName } from '../../../utils';
-import { getTxTargetEntryPointType } from '../../../utils/casperSdk/entry-point-type';
+import { resolveTxTargetEntryPoint } from '../../../utils/casperSdk/entry-point-type';
 import {
   checkIsWasmProxyTx,
   getAccountHashesFromTxSignatureRequest,
@@ -151,12 +151,17 @@ export class TxSignatureRequestRepository implements ITxSignatureRequestReposito
 
       let targetEntryPointType: EntryPointType | null = null;
 
+      let targetIsLatestPackageVersion = false;
+
       if (tx.target.stored) {
         try {
-          targetEntryPointType = await getTxTargetEntryPointType(
+          const resolved = await resolveTxTargetEntryPoint(
             tx,
             this._createRpcClient(network, withProxyHeader),
           );
+
+          targetEntryPointType = resolved?.entryPointType ?? null;
+          targetIsLatestPackageVersion = resolved?.packageVersion?.isLatest ?? false;
         } catch {}
       }
 
@@ -171,6 +176,7 @@ export class TxSignatureRequestRepository implements ITxSignatureRequestReposito
         rpcAccountInfo: rpcSenderAccountInfo,
         isWasmProxyOnApi,
         targetEntryPointType,
+        targetIsLatestPackageVersion,
       });
     } catch (e) {
       if (isError(e)) {
