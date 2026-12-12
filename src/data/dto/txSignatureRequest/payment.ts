@@ -15,7 +15,7 @@ const UNREADABLE: ITxSignatureRequestPayment = { kind: 'unknown', reason: 'unrea
 
 /**
  * Payment of `tx`; never throws. Without standard payment it is unknown (`customPayment`). A
- * Deploy's amount is read exactly from its payment `amount` argument; a native transfer's is the
+ * Deploy's gas limit is read exactly from its payment `amount` argument; a native transfer's is the
  * mainnet/testnet transfer cost whatever payment it states, flat for a TransactionV1, and unknown
  * on any other network.
  */
@@ -85,12 +85,12 @@ export function getTxSignatureRequestPayment(
 }
 
 function amountPayment(
-  motes: string,
+  gasLimit: string,
   gasPriceTolerance: number,
   csprFiatRate: string,
   gasPriceMultiplier = gasPriceTolerance,
 ): ITxSignatureRequestPayment {
-  const maxMotes = new AmountDecimal(motes).mul(gasPriceMultiplier).toFixed(0);
+  const motes = new AmountDecimal(gasLimit).mul(gasPriceMultiplier).toFixed(0);
 
   return {
     kind: 'amount',
@@ -101,9 +101,6 @@ function amountPayment(
     decimals: CSPR_COIN.decimals,
     symbol: CSPR_COIN.symbol,
     gasPriceTolerance,
-    maxAmount: maxMotes,
-    maxDecimalAmount: getDecimalTokenBalance(maxMotes, CSPR_COIN.decimals),
-    formattedMaxDecimalAmount: formatTokenBalance(maxMotes, CSPR_COIN.decimals),
-    maxFiatAmount: getCsprFiatAmount(maxMotes, csprFiatRate),
+    gasLimit,
   };
 }

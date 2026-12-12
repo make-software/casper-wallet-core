@@ -5,6 +5,7 @@ import {
   Deploy,
   ExecutableDeployItem,
   Transaction,
+  TransactionInvocationTarget,
   TypeID,
 } from 'casper-js-sdk';
 import { Maybe } from '../../../typings';
@@ -285,18 +286,26 @@ function findAccountLinksOnArgs(argsMap: Record<string, ITxSignatureRequestArg>)
 }
 
 /**
- * Whether a Deploy's session and payment each set exactly one variant and the pricing mode sets at
- * most one. The SDK reads a multi-variant item's JSON differently from the bytes it hashes, so such
- * a transaction cannot be shown.
+ * Whether a Deploy's session and payment and a stored target's invocation id each set exactly one
+ * variant and the pricing mode sets at most one. The SDK reads a multi-variant item's JSON
+ * differently from the bytes it hashes, so such a transaction cannot be shown.
  */
 export function isUnambiguousTransaction(tx: Transaction): boolean {
   const { paymentLimited, fixed, prepaid } = tx.pricingMode;
   const deploy = tx.getDeploy();
+  const storedId = tx.target.stored?.id;
 
   return (
     [paymentLimited, fixed, prepaid].filter(Boolean).length <= 1 &&
+    (!storedId || isUnambiguousInvocationTarget(storedId)) &&
     (!deploy || isUnambiguousDeploy(deploy))
   );
+}
+
+function isUnambiguousInvocationTarget(id: TransactionInvocationTarget): boolean {
+  const variants = [id.byHash, id.byName, id.byPackageHash, id.byPackageName];
+
+  return variants.filter(variant => variant !== undefined && variant !== null).length === 1;
 }
 
 function isUnambiguousDeploy(deploy: Deploy): boolean {

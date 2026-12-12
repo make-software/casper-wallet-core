@@ -693,7 +693,7 @@ describe('TxSignatureRequestDto — payment', () => {
     });
   });
 
-  it('shows the maximum, not the bare amount, when the gas price tolerance is above 1', () => {
+  it('shows the maximum fee, not the gas limit, when the gas price tolerance is above 1', () => {
     const tx = new ContractCallBuilder()
       .byPackageHash('cc'.repeat(32))
       .entryPoint('approve')

@@ -62,10 +62,7 @@ export class TxSignatureRequestRepository implements ITxSignatureRequestReposito
       const tx = Transaction.fromJSON(transactionJson);
 
       if (!isUnambiguousTransaction(tx)) {
-        throw new InvalidTransactionJsonError(
-          undefined,
-          new Error('Transaction item or pricing mode sets more than one variant'),
-        );
+        throw new InvalidTransactionJsonError(undefined, 'ambiguousVariant');
       }
 
       const network = getCasperNetworkByChainName(tx.chainName as CasperNetworkName);

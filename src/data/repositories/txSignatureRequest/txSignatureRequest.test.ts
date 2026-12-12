@@ -258,6 +258,44 @@ describe('TxSignatureRequestRepository', () => {
       ).rejects.toBeInstanceOf(InvalidTransactionJsonError);
     });
 
+    it.each([
+      ['ByName', (b: ContractCallBuilder) => b.byName('token')],
+      ['ByPackageHash', (b: ContractCallBuilder) => b.byPackageHash('bb'.repeat(32))],
+      ['ByPackageName', (b: ContractCallBuilder) => b.byPackageName('token')],
+    ])(
+      'rejects a TransactionV1 whose stored target sets both ByHash and %s',
+      async (_, setOther) => {
+        const contractCall = () =>
+          new ContractCallBuilder()
+            .entryPoint('transfer')
+            .from(sender)
+            .chainName('casper-test')
+            .payment(2_500_000_000, 1)
+            .runtimeArgs(Args.fromMap({}));
+        const base = contractCall().byHash('aa'.repeat(32)).build();
+        const other = setOther(contractCall()).build();
+        const target = base.target;
+        Object.assign(target.stored!.id, other.target.stored!.id, {
+          byHash: base.target.stored!.id.byHash,
+        });
+        const payload = TransactionV1Payload.build({
+          initiatorAddr: base.initiatorAddr,
+          args: base.args,
+          ttl: base.ttl,
+          entryPoint: base.entryPoint,
+          pricingMode: base.pricingMode,
+          timestamp: base.timestamp,
+          transactionTarget: target,
+          scheduling: base.scheduling,
+          chainName: 'casper-test',
+        });
+
+        await expect(
+          prepare(TransactionV1.toJSON(TransactionV1.makeTransactionV1(payload))),
+        ).rejects.toBeInstanceOf(InvalidTransactionJsonError);
+      },
+    );
+
     it('names the ambiguity as the source of the rejection', async () => {
       const session = wasm();
       session.transfer = TransferDeployItem.newTransfer('5', sender, undefined, 1);
@@ -272,9 +310,8 @@ describe('TxSignatureRequestRepository', () => {
       );
 
       expect(error.message).toBe('errors:invalid-transaction-json-error');
-      expect(((error.sourceError as Error).cause as Error).message).toMatch(
-        /more than one variant/,
-      );
+      expect(error.reason).toBe('ambiguousVariant');
+      expect(JSON.parse(JSON.stringify(error))).toMatchObject({ reason: 'ambiguousVariant' });
     });
   });
 

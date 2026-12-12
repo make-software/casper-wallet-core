@@ -31,13 +31,17 @@ export class InvalidSignatureRequestError extends TxSignatureRequestError {
   }
 }
 
+/**
+ * Why a transaction JSON was rejected: `malformed` it cannot be parsed, `ambiguousVariant` an item
+ * sets more than one variant, so what would be shown can differ from what is signed.
+ */
+export type InvalidTransactionJsonReason = 'malformed' | 'ambiguousVariant';
+
 export class InvalidTransactionJsonError extends TxSignatureRequestError {
-  /** `cause` explains the rejection on `sourceError.cause`, leaving the i18n `message` intact. */
-  constructor(message?: string, cause?: unknown) {
-    const text = message ?? 'errors:invalid-transaction-json-error';
-    super(
-      cause === undefined ? new Error(text) : new Error(text, { cause }),
-      'invalidSignatureRequest',
-    );
+  readonly reason: InvalidTransactionJsonReason;
+
+  constructor(message?: string, reason: InvalidTransactionJsonReason = 'malformed') {
+    super(new Error(message ?? 'errors:invalid-transaction-json-error'), 'invalidSignatureRequest');
+    this.reason = reason;
   }
 }

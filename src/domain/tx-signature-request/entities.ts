@@ -33,7 +33,7 @@ export interface ITxSignatureRequest extends IEntity {
   readonly fiatPaymentAmount: string;
   /**
    * Payment as a known amount or a pricing mode. With a known amount the three strings above are its
-   * `max*` fields; without one they are `'N/A'`, `'N/A'`, `''`.
+   * `amount`, `formattedDecimalAmount` and `fiatAmount`; without one they are `'N/A'`, `'N/A'`, `''`.
    */
   readonly payment: ITxSignatureRequestPayment;
 
@@ -260,10 +260,9 @@ export type ITxSignatureRequestPayment =
   | ITxSignatureRequestUnknownPayment;
 
 /**
- * Payment limited to a known amount: the gas limit, charged in motes at the era gas price.
- * `amount` is that limit as motes at gas price 1; the `max*` fields are the most the signature
- * authorises: `amount × gasPriceTolerance`, or `amount` for a TransactionV1 native transfer,
- * which the network charges at a flat cost.
+ * Payment limited to a known amount. `amount` (and its decimal, formatted and fiat forms) is the most
+ * the signature authorises: `gasLimit × gasPriceTolerance`, or `gasLimit` for a TransactionV1 native
+ * transfer, which the network charges at a flat cost. `gasLimit` is in motes at gas price 1.
  */
 export interface ITxSignatureRequestAmountPayment extends Pick<
   INativeCsprDeploy,
@@ -272,10 +271,7 @@ export interface ITxSignatureRequestAmountPayment extends Pick<
   readonly kind: 'amount';
   /** Highest gas price the signer accepts, at least 1; a Deploy's header `gas_price`. */
   readonly gasPriceTolerance: number;
-  readonly maxAmount: string;
-  readonly maxDecimalAmount: string;
-  readonly formattedMaxDecimalAmount: string;
-  readonly maxFiatAmount: string;
+  readonly gasLimit: string;
 }
 
 /** Fixed pricing: the network sets the cost from the transaction's lane; no amount is known in advance. */
@@ -294,8 +290,8 @@ export interface ITxSignatureRequestPrepaidPayment {
 /**
  * Payment whose amount cannot be known. `customPayment`: a Deploy with payment code, or a
  * TransactionV1 with `standard_payment: false`; the payment code decides what it pays.
- * `unreadableAmount`: a missing, mistyped or out-of-range amount or gas price tolerance, no single
- * pricing mode, or a native transfer outside mainnet and testnet.
+ * `unreadableAmount`: a missing, mistyped or out-of-range amount or gas price tolerance, no pricing
+ * mode set, or a native transfer outside mainnet and testnet.
  */
 export interface ITxSignatureRequestUnknownPayment {
   readonly kind: 'unknown';

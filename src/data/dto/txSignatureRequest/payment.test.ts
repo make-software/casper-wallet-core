@@ -106,17 +106,14 @@ describe('getTxSignatureRequestPayment — TransactionV1', () => {
 
     expect(paymentOf(tx, '0.05')).toEqual({
       kind: 'amount',
-      amount: '2500000000',
-      decimalAmount: '2.5',
-      formattedDecimalAmount: '2.5',
-      fiatAmount: getCsprFiatAmount('2500000000', '0.05'),
+      amount: '5000000000',
+      decimalAmount: '5',
+      formattedDecimalAmount: '5',
+      fiatAmount: getCsprFiatAmount('5000000000', '0.05'),
       decimals: 9,
       symbol: 'CSPR',
       gasPriceTolerance: 2,
-      maxAmount: '5000000000',
-      maxDecimalAmount: '5',
-      formattedMaxDecimalAmount: '5',
-      maxFiatAmount: getCsprFiatAmount('5000000000', '0.05'),
+      gasLimit: '2500000000',
     });
   });
 
@@ -126,7 +123,7 @@ describe('getTxSignatureRequestPayment — TransactionV1', () => {
       amount: '0',
       formattedDecimalAmount: '0',
       fiatAmount: getCsprFiatAmount('0', '0.05'),
-      maxAmount: '0',
+      gasLimit: '0',
     });
   });
 
@@ -219,10 +216,7 @@ describe('getTxSignatureRequestPayment — native transfer', () => {
       decimals: 9,
       symbol: 'CSPR',
       gasPriceTolerance: 3,
-      maxAmount: '100000000',
-      maxDecimalAmount: '0.1',
-      formattedMaxDecimalAmount: '0.1',
-      maxFiatAmount: getCsprFiatAmount('100000000', '0.05'),
+      gasLimit: '100000000',
     });
   });
 
@@ -272,7 +266,7 @@ describe('getTxSignatureRequestPayment — native transfer', () => {
       '0',
     );
 
-    expect(payment).toMatchObject({ kind: 'amount', amount: '100000000', maxAmount: '200000000' });
+    expect(payment).toMatchObject({ kind: 'amount', gasLimit: '100000000', amount: '200000000' });
   });
 
   it('keeps the stated payment of a native call that is not a transfer', () => {
@@ -286,7 +280,7 @@ describe('getTxSignatureRequestPayment — native transfer', () => {
 
     expect(paymentOf(tx, '0')).toMatchObject({
       kind: 'amount',
-      amount: '2500000000',
+      gasLimit: '2500000000',
     });
   });
 
@@ -323,7 +317,7 @@ describe('getTxSignatureRequestPayment — native transfer', () => {
       .payment(1, 1)
       .build();
 
-    expect(paymentOf(tx, '0', 'mainnet')).toMatchObject({ kind: 'amount', amount: '100000000' });
+    expect(paymentOf(tx, '0', 'mainnet')).toMatchObject({ kind: 'amount', gasLimit: '100000000' });
   });
 
   it.each(['devnet', 'integration', null] as const)(
@@ -351,10 +345,10 @@ describe('getTxSignatureRequestPayment — Deploy', () => {
 
     expect(payment).toMatchObject({
       kind: 'amount',
-      amount: '2500000000',
+      gasLimit: '2500000000',
       gasPriceTolerance: 3,
-      maxAmount: '7500000000',
-      formattedMaxDecimalAmount: '7.5',
+      amount: '7500000000',
+      formattedDecimalAmount: '7.5',
     });
   });
 
@@ -371,8 +365,8 @@ describe('getTxSignatureRequestPayment — Deploy', () => {
     );
 
     expect(payment).toMatchObject({
-      amount: '123456789012345678901',
-      maxAmount: '246913578024691357802',
+      gasLimit: '123456789012345678901',
+      amount: '246913578024691357802',
     });
   });
 
