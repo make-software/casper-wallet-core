@@ -4,6 +4,25 @@ All notable changes to **CasperWalletCore** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] — On-chain CEP-18 decimals
+
+**Release with the app update.** Two new error message keys,
+`errors:token-decimals-mismatch` and `errors:unverified-token-decimals`: add both to your message
+map.
+
+### Added
+
+- `TransferDecimalsError` (`sendTokenTransfer`) and `SwapDecimalsError`
+  (`buildApprovalTransaction`, `buildSwapTransaction`), each with a `Cep18DecimalsReason`
+  (`decimalsMismatch` or `unverifiedDecimals`), raised before signing.
+- `IBuildApprovalParams.decimals`: pass the token's `decimals` to have the approval checked.
+
+### Changed
+
+- A CEP-18 send is scaled with the token contract's on-chain `decimals`. A send, swap or checked
+  approval is refused when they differ from the API's or cannot be read. An unreachable node
+  fails it with the usual `CasperTransactionsError` or `DexError`.
+
 ## [Unreleased] — Account authority: custom payment, Caller entry points, WASM spending limit
 
 **Release with the app update.** Two new error message keys, `errors:caller-entry-point` and

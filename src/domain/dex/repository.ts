@@ -19,7 +19,8 @@ export interface IDexContractRepository {
   getLatestBlockTime(params: { network: CasperNetwork }): Promise<number>;
   /**
    * Throws `ApprovalEntryPointError` when the token's `approve` runs with the owner's authority or
-   * cannot be checked; an unreachable node throws a plain `DexError`.
+   * cannot be checked, and `SwapDecimalsError` when `decimals` is passed and differs from the
+   * on-chain value or the chain's cannot be read; an unreachable node throws a plain `DexError`.
    */
   buildApprovalTransaction(params: IBuildApprovalParams): Promise<IBuiltDexTransaction>;
   /**
@@ -32,6 +33,7 @@ export interface IDexContractRepository {
    * still-sufficient allowance on the next swap. Read the standing amount with {@link getAllowance}.
    */
   buildRevokeApprovalTransaction(params: IBuildRevokeApprovalParams): Promise<IBuiltDexTransaction>;
+  /** Throws `SwapDecimalsError` when a token's API decimals differ from the on-chain value or it cannot be read. */
   buildSwapTransaction(params: IBuildSwapParams): Promise<IBuiltDexTransaction>;
   buildWrapTransaction(params: IBuildWrapParams): Promise<IBuiltDexTransaction>;
   buildUnwrapTransaction(params: IBuildUnwrapParams): Promise<IBuiltDexTransaction>;
