@@ -18,22 +18,66 @@ import {
   IErrorResponse,
   IErrorMessagesOptions,
   IHttpErrorOptions,
+  CasperWalletApiByEnvUrl,
+  CasperWalletApiByNetworkUrl,
 } from '../../../domain';
 import type { ILogger } from '../../../domain';
 
 import { makeLogRequestMonitor } from './logger';
 import { Maybe } from '../../../typings';
 
+export interface IHttpDataProviderOptions {
+  /**
+   * Origins that receive the credential set by `setAuthHeader`, matched exactly on scheme, host
+   * and port. Defaults to the origins of `CasperWalletApiByNetworkUrl` and `CasperWalletApiByEnvUrl`.
+   */
+  authorizedOrigins?: string[];
+}
+
+const toHttpOrigin = (url: string): string | null => {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.origin : null;
+  } catch {
+    return null;
+  }
+};
+
+const DEFAULT_AUTHORIZED_ORIGINS = [
+  ...Object.values(CasperWalletApiByNetworkUrl),
+  ...Object.values(CasperWalletApiByEnvUrl),
+];
+
 export class HttpDataProvider implements IHttpDataProvider {
   static AUTH_HEADER_KEY = 'Authorization';
 
   private instance: ApisauceInstance;
+  private _authHeader: string | null = null;
+  private _authorizedOrigins: Set<string>;
 
-  constructor(private _logger: Maybe<ILogger>) {
+  constructor(
+    private _logger: Maybe<ILogger>,
+    { authorizedOrigins = DEFAULT_AUTHORIZED_ORIGINS }: IHttpDataProviderOptions = {},
+  ) {
+    this._authorizedOrigins = new Set(
+      authorizedOrigins.map(toHttpOrigin).filter((o): o is string => o !== null),
+    );
+
     this.instance = create({
       baseURL: '',
       timeout: REQUEST_TIMEOUT,
       headers: { 'Content-Type': 'application/json; charset=utf-8' },
+    });
+
+    this.instance.axiosInstance.interceptors.request.use(config => {
+      if (
+        this._authHeader &&
+        !config.headers.has(HttpDataProvider.AUTH_HEADER_KEY) &&
+        this._isAuthorized(this.instance.axiosInstance.getUri(config))
+      ) {
+        config.headers.set(HttpDataProvider.AUTH_HEADER_KEY, this._authHeader);
+      }
+      return config;
     });
 
     if (this._logger) {
@@ -177,12 +221,18 @@ export class HttpDataProvider implements IHttpDataProvider {
     });
   }
 
+  /** Sends `value` as `Authorization` on requests to the authorized origins only. */
   setAuthHeader(value: string) {
-    this.instance.setHeader(HttpDataProvider.AUTH_HEADER_KEY, value);
+    this._authHeader = value || null;
   }
 
   removeAuthHeader() {
-    this.instance.deleteHeader(HttpDataProvider.AUTH_HEADER_KEY);
+    this._authHeader = null;
+  }
+
+  private _isAuthorized(url: string) {
+    const origin = toHttpOrigin(url);
+    return origin !== null && this._authorizedOrigins.has(origin);
   }
 
   protected handleError(
