@@ -19,6 +19,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `false`, including when a refresh fails after a good quote. Until now the last good quote
   stayed signable. The last quote may still be displayed; disable the swap action on
   `quotedTrade === null`.
+- `useFetchSwapQuote`: a quote whose first fetch failed keeps refreshing on the block schedule.
+  Until now it stayed failed until the amount or tokens changed.
 
 ### Fixed
 
@@ -27,6 +29,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `cancelled`, and the `cancelled` result carries `approvalHash` / `swapHash` / `wrapHash`.
   A `cancelled` result with a hash means the transaction is on its way: do not offer to resubmit
   it.
+- Swap flow: `cancel()` while an approval or swap transaction is being built now stops the flow
+  before anything is signed or sent, as the wrap flow already did.
 
 ## [2.1.0] - 2026-11-02 — EIP-712: Permit2 and a stricter signing screen
 

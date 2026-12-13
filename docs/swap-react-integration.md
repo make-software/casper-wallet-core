@@ -277,7 +277,10 @@ false })` observable: the flow starts as soon as `start()` is called, regardless
   chain.
 - **`handle.cancel()` is the only way to stop a flow**, and only takes effect at the next
   `AbortSignal` check inside the flow generator — it cannot un-submit a transaction that has
-  already been sent.
+  already been sent. A leg broadcast before the cancel took effect is still reported: the flow
+  emits `approval:sent` / `swap:sent` / `wrap:sent` with its hash, then `cancelled`, and the
+  `cancelled` result carries `approvalHash` / `swapHash` / `wrapHash`. That transaction is on its
+  way; do not offer to resubmit it.
 - **Reattaching:** `runner.getActive(id)` returns the handle for a still-running flow by its
   `id`, or `null` once it has finished. A surface that unmounted and remounted (a modal closed
   and reopened, an app backgrounded and resumed) uses this to pick the same in-flight flow back
@@ -447,7 +450,10 @@ derived from `secondToken.amountRaw` and is only a slippage bound on the trade t
 `firstToken.amountRaw` and `path` describe. Pairing a fresh input amount with a previous quote's
 output is an unprotected fill if the amount grew and a wasted-gas revert if it shrank, and
 `buildSwapTransaction` cannot catch it — it validates the route's token _identity_, not its
-amounts. `quotedTrade` is `null` whenever no quote is in hand, and `confirmSwap` is a no-op then.
+amounts. `quotedTrade` is `null` whenever no quote is in hand **or the latest quote fetch or
+refresh failed** (`quoteData.error` set, including `SwapQuoteMismatchError`); `confirmSwap` is a
+silent no-op then. The last quote may still be displayed, so disable the swap action on
+`quotedTrade === null` rather than on the absence of a displayed rate.
 
 The form's own `tokenAmounts` lag the quote by the input debounce, so they are for rendering, not
 for building. `slippage` must be the same value passed to `useSwapTokens`, so the quote the user
@@ -485,6 +491,12 @@ A flow that fails or is cancelled leaves `step` at `'confirm'` with the error in
 `transactionState`, and **pressing Confirm again starts a new flow** — the hook's guard is
 released when the flow settles, not when the surface asks. You do not need `resetForm` to retry,
 and calling it would clear the error message the user is reading.
+
+**The exception is a flow cancelled after a leg was broadcast.** The reducer folds `*:sent` then
+`cancelled` into the same `'confirm'` step with the leg `'idle'`, but keeps its hash:
+`transactionHash` (swap) or `transactionState.approval.transactionHash` is non-null. That
+transaction is on chain or on its way, and Confirm would submit a second one against the same
+balance — do not offer it while either hash is set.
 
 `resetForm` clears the hook's local state, and **refuses to do anything while a flow is still
 live**. That is deliberate: wiring it to a modal's close handler would otherwise let a second
@@ -558,7 +570,9 @@ function WrapPage() {
   as the flow's `'wrap:confirmed'` event arrives, not on modal close. A cancelled signature
   resets `status` back to `'idle'` (the `'confirm'` step); a submission or on-chain failure sets
   `status` to `'error'` with a message in `error`. Either way pressing Confirm again starts a new
-  flow, the same as swap — there is no reset to call. `ledgerEvent` carries device prompts and
+  flow, the same as swap — there is no reset to call — except after a cancel that landed once the
+  wrap was broadcast: `status` is `'idle'` but `transactionHash` is set, and Confirm would submit
+  a second wrap. `ledgerEvent` carries device prompts and
   should be rendered here exactly as on the swap side; without it the modal sits at signing with
   nothing explaining the wait. As with swap, closing the modal unsubscribes but never cancels a
   submitted wrap — see "The flow handle and cancellation semantics" in step 3.
