@@ -136,3 +136,34 @@ describe('setupDataRepositories Authorization scope', () => {
     expect(header(sent[1], 'Authorization')).toBeUndefined();
   });
 });
+
+describe('deriveNftMediaType proxy header', () => {
+  it('sends no Referer to the media host by default', async () => {
+    const { nftsRepository } = setupDataRepositories();
+    await nftsRepository.deriveNftMediaType(EXTERNAL);
+    expect(header(sent[0], 'Referer')).toBeUndefined();
+  });
+
+  it('sends the proxy Referer when asked explicitly', async () => {
+    const { nftsRepository } = setupDataRepositories();
+    await nftsRepository.deriveNftMediaType(EXTERNAL, true);
+    expect(header(sent[0], 'Referer')).toBe('https://casperwallet.io');
+  });
+
+  it('sends no Referer when opted out', async () => {
+    const { nftsRepository } = setupDataRepositories();
+    await nftsRepository.deriveNftMediaType(EXTERNAL, false);
+    expect(header(sent[0], 'Referer')).toBeUndefined();
+  });
+
+  it('keeps the proxy Referer on wallet-API NFT listing', async () => {
+    const { nftsRepository } = setupDataRepositories();
+    await nftsRepository.getNfts({ network: 'mainnet', publicKey: PUBLIC_KEY, page: 1 });
+    expect(header(sent[0], 'Referer')).toBe('https://casperwallet.io');
+  });
+
+  it('still returns the media content type', async () => {
+    const { nftsRepository } = setupDataRepositories();
+    expect(await nftsRepository.deriveNftMediaType(EXTERNAL)).toBe('image/png');
+  });
+});
