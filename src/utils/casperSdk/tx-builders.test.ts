@@ -102,6 +102,74 @@ describe('buildCsprTransferTransactions', () => {
       expect(transaction.chainName).toBe(chainName);
     },
   );
+
+  const deployIdBytes = (deploy: Deploy) =>
+    (Deploy.toJSON(deploy) as any).session.Transfer.args.find(
+      ([name]: [string]) => name === 'id',
+    )?.[1].bytes;
+  const v1IdBytes = (tx: { toJSON(): unknown }) =>
+    (tx.toJSON() as any).payload.fields.args.Named.find(([name]: [string]) => name === 'id')?.[1]
+      .bytes;
+
+  it('memo "0" is id Some(0) on both forms (2.x)', () => {
+    const { transaction, fallbackDeploy } = buildCsprTransferTransactions(
+      { ...params, memo: '0' },
+      '2.0.0',
+    );
+    expect(v1IdBytes(transaction)).toBe('010000000000000000');
+    expect(deployIdBytes(fallbackDeploy)).toBe('010000000000000000');
+  });
+
+  it('memo "0" is id Some(0) on both forms (1.x)', () => {
+    const { transaction, fallbackDeploy } = buildCsprTransferTransactions(
+      { ...params, memo: '0' },
+      '1.5.8',
+    );
+    expect(deployIdBytes(transaction.getDeploy()!)).toBe('010000000000000000');
+    expect(deployIdBytes(fallbackDeploy)).toBe('010000000000000000');
+  });
+
+  it('an empty memo is no id', () => {
+    const { transaction, fallbackDeploy } = buildCsprTransferTransactions(
+      { ...params, memo: '' },
+      '2.0.0',
+    );
+    expect(v1IdBytes(transaction)).toBeUndefined();
+    expect(deployIdBytes(fallbackDeploy)).toBe('00');
+  });
+
+  it('a memo with leading zeros is the same id on both forms', () => {
+    const { transaction, fallbackDeploy } = buildCsprTransferTransactions(
+      { ...params, memo: '007' },
+      '2.0.0',
+    );
+    expect(v1IdBytes(transaction)).toBe('010700000000000000');
+    expect(deployIdBytes(fallbackDeploy)).toBe('010700000000000000');
+  });
+
+  it('the u64 maximum memo is the exact id on both forms', () => {
+    const { transaction, fallbackDeploy } = buildCsprTransferTransactions(
+      { ...params, memo: '18446744073709551615' },
+      '2.0.0',
+    );
+    expect(v1IdBytes(transaction)).toBe('01ffffffffffffffff');
+    expect(deployIdBytes(fallbackDeploy)).toBe('01ffffffffffffffff');
+  });
+
+  it('refuses a memo that is not a u64', () => {
+    expect(() => buildCsprTransferTransactions({ ...params, memo: 'abc' }, '2.0.0')).toThrow(
+      'Invalid transfer memo "abc": expected an unsigned 64-bit integer',
+    );
+  });
+
+  it('refuses an unknown network before reading the memo', () => {
+    expect(() =>
+      buildCsprTransferTransactions(
+        { ...params, network: 'foo' as CasperNetwork, memo: 'abc' },
+        '2.0.0',
+      ),
+    ).toThrow('Unknown Casper network "foo"');
+  });
 });
 
 describe('buildCep18TransferTransactions', () => {

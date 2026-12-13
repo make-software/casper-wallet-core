@@ -4,7 +4,6 @@ import {
   makeAuctionManagerDeploy,
   makeAuctionManagerTransaction,
   makeCsprTransferDeploy,
-  makeCsprTransferTransaction,
   Transaction,
 } from 'casper-js-sdk';
 // Type-only: `makeAuctionManager{Deploy,Transaction}` type their `chainName` param as the SDK
@@ -14,6 +13,11 @@ import { AuctionManagerEntryPointType } from '../../domain/constants';
 import { CasperNetwork } from '../../domain/common';
 import { NftStandard } from '../../domain/nfts';
 import { getCasperSdkChainName } from './network';
+import {
+  CSPR_TRANSFER_PAYMENT_MOTES,
+  makeCsprTransferTransactionV1,
+  parseTransferId,
+} from './cspr-transfer';
 import { makeCep18TransferDeploy, makeCep18TransferTransaction } from './cep18-transfer';
 import {
   makeNftTransferDeploy,
@@ -63,10 +67,11 @@ export const buildCsprTransferTransactions = (
   casperNetworkApiVersion: string,
 ): IBuiltCasperTransaction => {
   const chainName = getCasperSdkChainName(network);
+  const transferId = parseTransferId(memo);
   const resolvedTimestamp = timestamp ?? new Date().toISOString();
   const deployParams = {
     chainName,
-    memo,
+    memo: transferId,
     recipientPublicKeyHex,
     senderPublicKeyHex,
     transferAmount: transferAmountMotes,
@@ -77,7 +82,16 @@ export const buildCsprTransferTransactions = (
   // required for old Ledger apps
   const fallbackDeploy = makeCsprTransferDeploy(deployParams);
   const transaction = casperNetworkApiVersion.startsWith('2.')
-    ? makeCsprTransferTransaction({ ...deployParams, casperNetworkApiVersion })
+    ? makeCsprTransferTransactionV1({
+        chainName,
+        senderPublicKeyHex,
+        recipientPublicKeyHex,
+        transferAmount: transferAmountMotes,
+        paymentAmount: CSPR_TRANSFER_PAYMENT_MOTES,
+        transferId,
+        timestamp: resolvedTimestamp,
+        gasPrice,
+      })
     : Transaction.fromDeploy(makeCsprTransferDeploy(deployParams));
 
   return { transaction, fallbackDeploy };
