@@ -433,3 +433,75 @@ describe('barrel discipline', () => {
     ).toBeUndefined();
   });
 });
+
+describe('unknown network', () => {
+  const network = 'foo' as CasperNetwork;
+  const UNKNOWN = 'Unknown Casper network "foo"';
+
+  it.each(['2.0.0', '1.5.8'])('refuses a CSPR transfer (API %s)', version => {
+    expect(() =>
+      buildCsprTransferTransactions(
+        {
+          network,
+          senderPublicKeyHex: sender,
+          recipientPublicKeyHex: recipient,
+          transferAmountMotes: '1',
+          timestamp: TS,
+        },
+        version,
+      ),
+    ).toThrow(UNKNOWN);
+  });
+
+  it('refuses a CEP-18 transfer', () => {
+    expect(() =>
+      buildCep18TransferTransactions(
+        {
+          network,
+          contractPackageHash: PKG,
+          senderPublicKeyHex: sender,
+          recipientPublicKeyHex: recipient,
+          transferAmountMotes: '1',
+          paymentAmountMotes: '1',
+          timestamp: TS,
+        },
+        '2.0.0',
+      ),
+    ).toThrow(UNKNOWN);
+  });
+
+  it('refuses an NFT transfer', () => {
+    expect(() =>
+      buildNftTransferTransactions(
+        {
+          network,
+          contractPackageHash: PKG,
+          nftStandard: 'CEP78',
+          senderPublicKeyHex: sender,
+          recipientPublicKeyHex: recipient,
+          paymentAmountMotes: '15000000000',
+          tokenId: '1',
+          timestamp: TS,
+        },
+        '2.0.0',
+      ),
+    ).toThrow(UNKNOWN);
+  });
+
+  it('refuses an auction call', () => {
+    expect(() =>
+      buildAuctionManagerTransactions(
+        {
+          network,
+          entryPoint: 'DELEGATE',
+          delegatorPublicKeyHex: sender,
+          validatorPublicKeyHex: recipient,
+          amountMotes: '500000000000',
+          paymentAmountMotes: '2500000000',
+          timestamp: TS,
+        },
+        '2.0.0',
+      ),
+    ).toThrow(UNKNOWN);
+  });
+});

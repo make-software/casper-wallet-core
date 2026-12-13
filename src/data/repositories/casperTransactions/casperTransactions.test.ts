@@ -8,6 +8,7 @@ import {
 } from 'casper-js-sdk';
 import {
   AuctionManagerEntryPointType,
+  CasperNetwork,
   CasperTransactionsError,
   CSPR_COIN,
   GrpcUrl,
@@ -539,6 +540,27 @@ describe('composed sends', () => {
       '2.0.0',
     );
     jest.useRealTimers();
+  });
+
+  it('refuses a native send on an unknown network and signs nothing', async () => {
+    const { signer } = makeFakeSigner(sender);
+
+    const rejection = new CasperTransactionsRepository(GrpcUrl).sendTokenTransfer({
+      token: { ...CSPR_COIN },
+      network: 'foo' as CasperNetwork,
+      casperNetworkApiVersion: '2.0.0',
+      toPublicKeyHex: recipient,
+      amount: '2.5',
+      paymentAmount: '0.1',
+      signer,
+    });
+
+    await expect(rejection).rejects.toMatchObject({
+      name: 'CasperTransactionsError',
+      message: expect.stringContaining('Unknown Casper network "foo"'),
+    });
+    expect(signer.getSignedTransaction).not.toHaveBeenCalled();
+    expect(mockPutTransaction).not.toHaveBeenCalled();
   });
 
   describe('error wrapping', () => {

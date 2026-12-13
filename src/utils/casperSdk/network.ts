@@ -1,4 +1,7 @@
-import { casperChainNameToCasperNetwork } from '../../domain/constants/casperNetwork';
+import {
+  CasperSdkNetworkName,
+  casperChainNameToCasperNetwork,
+} from '../../domain/constants/casperNetwork';
 import { CasperNetwork } from '../../domain/common/common';
 import { Maybe } from '../../typings';
 
@@ -26,4 +29,16 @@ export const getCasperNetworkByChainName = (chainName: string): Maybe<CasperNetw
   // Dynamic string lookup into a Record<CasperNetworkName, CasperNetwork>: widen the key type
   // instead of asserting `name` is a valid enum member.
   return (casperChainNameToCasperNetwork as Record<string, CasperNetwork>)[name] ?? null;
+};
+
+/**
+ * The casper-js-sdk chain name of `network` (e.g. `'casper-test'` for `'testnet'`).
+ * @throws Error when `network` is not a known `CasperNetwork`; never falls back to mainnet.
+ */
+export const getCasperSdkChainName = (network: CasperNetwork): string => {
+  if (!Object.prototype.hasOwnProperty.call(CasperSdkNetworkName, network)) {
+    throw new Error(`Unknown Casper network "${network}"`);
+  }
+
+  return CasperSdkNetworkName[network];
 };

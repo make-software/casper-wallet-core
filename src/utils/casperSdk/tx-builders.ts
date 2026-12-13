@@ -10,9 +10,10 @@ import {
 // Type-only: `makeAuctionManager{Deploy,Transaction}` type their `chainName` param as the SDK
 // enum, unlike the other three builders (which accept a plain string) — see the cast below.
 import type { CasperNetworkName } from 'casper-js-sdk';
-import { AuctionManagerEntryPointType, CasperSdkNetworkName } from '../../domain/constants';
+import { AuctionManagerEntryPointType } from '../../domain/constants';
 import { CasperNetwork } from '../../domain/common';
 import { NftStandard } from '../../domain/nfts';
+import { getCasperSdkChainName } from './network';
 import { makeCep18TransferDeploy, makeCep18TransferTransaction } from './cep18-transfer';
 import {
   makeNftTransferDeploy,
@@ -61,7 +62,7 @@ export const buildCsprTransferTransactions = (
   }: IBuildCsprTransferParams,
   casperNetworkApiVersion: string,
 ): IBuiltCasperTransaction => {
-  const chainName = CasperSdkNetworkName[network];
+  const chainName = getCasperSdkChainName(network);
 
   const transaction = makeCsprTransferTransaction({
     chainName,
@@ -117,7 +118,7 @@ export const buildCep18TransferTransactions = (
   }: IBuildCep18TransferParams,
   casperNetworkApiVersion: string,
 ): IBuiltCasperTransaction => {
-  const chainName = CasperSdkNetworkName[network];
+  const chainName = getCasperSdkChainName(network);
 
   const transaction = makeCep18TransferTransaction({
     chainName,
@@ -181,7 +182,7 @@ export const buildNftTransferTransactions = (
   }: IBuildNftTransferParams,
   casperNetworkApiVersion: string,
 ): IBuiltCasperTransaction => {
-  const chainName = CasperSdkNetworkName[network];
+  const chainName = getCasperSdkChainName(network);
   const sdkStandard = NftStandardToSdkStandardMap[nftStandard];
 
   const transaction = makeNftTransferTransaction({
@@ -246,7 +247,7 @@ export const buildAuctionManagerTransactions = (
   }: IBuildAuctionManagerParams,
   casperNetworkApiVersion: string,
 ): IBuiltCasperTransaction => {
-  const chainName = CasperSdkNetworkName[network];
+  const chainName = getCasperSdkChainName(network);
   const contractEntryPoint = AuctionManagerEntryPointMap[entryPoint];
 
   const transaction = makeAuctionManagerTransaction({

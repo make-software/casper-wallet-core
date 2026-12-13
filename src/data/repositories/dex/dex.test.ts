@@ -2,7 +2,10 @@ import { DexContractRepository } from './index';
 import { EntryPointType } from 'casper-js-sdk';
 import {
   ApprovalEntryPointError,
+  CasperNetwork,
   DexError,
+  IDexTokenWithAmount,
+  SwapQuoteType,
   IBuildApprovalParams,
   ILogger,
   SwapDecimalsError,
@@ -670,6 +673,73 @@ describe('DexContractRepository', () => {
         name: 'DexRepositoryError',
         message: expect.stringContaining('No wrapped-CSPR contract package hash configured'),
       });
+    });
+  });
+
+  describe('unknown network', () => {
+    const network = 'foo' as CasperNetwork;
+    const refusal = {
+      name: 'DexRepositoryError',
+      message: expect.stringContaining('Unknown Casper network "foo"'),
+    };
+    const token = {
+      contractPackageHash: 'cph',
+      amountFormatted: '1',
+      amountRaw: '1',
+    } as unknown as IDexTokenWithAmount;
+
+    it('refuses an approval', async () => {
+      const repo = new DexContractRepository(GRPC_URL, DEX_CONFIG);
+      await expect(
+        repo.buildApprovalTransaction({
+          network,
+          publicKey: PUBLIC_KEY,
+          contractPackageHash: 'cph',
+          amount: '1',
+          useTransactionV1: true,
+        }),
+      ).rejects.toMatchObject(refusal);
+    });
+
+    it('refuses a wrap', async () => {
+      const repo = new DexContractRepository(GRPC_URL, DEX_CONFIG);
+      await expect(
+        repo.buildWrapTransaction({
+          network,
+          publicKey: PUBLIC_KEY,
+          motesAmount: '1000000000',
+          useTransactionV1: true,
+        }),
+      ).rejects.toMatchObject(refusal);
+    });
+
+    it('refuses an unwrap', async () => {
+      const repo = new DexContractRepository(GRPC_URL, DEX_CONFIG);
+      await expect(
+        repo.buildUnwrapTransaction({
+          network,
+          publicKey: PUBLIC_KEY,
+          rawAmount: '1000000000',
+          useTransactionV1: true,
+        }),
+      ).rejects.toMatchObject(refusal);
+    });
+
+    it('refuses a swap', async () => {
+      const repo = new DexContractRepository(GRPC_URL, DEX_CONFIG);
+      await expect(
+        repo.buildSwapTransaction({
+          network,
+          publicKey: PUBLIC_KEY,
+          firstToken: token,
+          secondToken: token,
+          path: [],
+          quoteType: SwapQuoteType.ExactIn,
+          slippage: 1,
+          deadline: 10,
+          useTransactionV1: true,
+        }),
+      ).rejects.toMatchObject(refusal);
     });
   });
 

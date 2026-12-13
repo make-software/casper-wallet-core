@@ -1,7 +1,6 @@
 import {
   ApprovalEntryPointError,
   CasperNetwork,
-  CasperSdkNetworkName,
   CSPR_COIN,
   CSPR_NATIVE_TOKEN_ID,
   DEX_PAYMENT_AMOUNT,
@@ -44,6 +43,7 @@ import {
 } from '../../../utils/casperSdk/entry-point-type';
 import { getCep18DecimalsRefusal } from '../../dto/common';
 import { createCasperRpcClient } from '../../../utils/casperSdk/rpcClient';
+import { getCasperSdkChainName } from '../../../utils/casperSdk/network';
 import {
   calculateMaxAmountWithSlippage,
   calculateMinAmountWithSlippage,
@@ -173,9 +173,9 @@ export class DexContractRepository implements IDexContractRepository {
     const { network, publicKey, contractPackageHash, amount, decimals, useTransactionV1 } = params;
 
     try {
+      const chainName = getCasperSdkChainName(network);
       const entryPoint = 'approve';
       const paymentMotes = DEX_PAYMENT_AMOUNT.approve;
-      const chainName = CasperSdkNetworkName[network];
 
       const runtimeArgs = Args.fromMap({
         spender: CLValue.newCLKey(Key.newKey(this._tradeContractPackageHash(network))),
@@ -327,6 +327,7 @@ export class DexContractRepository implements IDexContractRepository {
     } = params;
 
     try {
+      const chainName = getCasperSdkChainName(network);
       this._assertSlippage(slippage);
       this._assertDeadline(deadline);
       this._assertRouteEndpoints({ network, path, firstToken, secondToken });
@@ -438,7 +439,6 @@ export class DexContractRepository implements IDexContractRepository {
       const paymentMotes = isBothTokensNotNative
         ? DEX_PAYMENT_AMOUNT.swapTokenForToken
         : DEX_PAYMENT_AMOUNT.swapCsprForToken;
-      const chainName = CasperSdkNetworkName[network];
 
       if (useTransactionV1) {
         const transaction = await createSessionWasmTransaction({
@@ -477,6 +477,7 @@ export class DexContractRepository implements IDexContractRepository {
     const { network, publicKey, motesAmount, useTransactionV1 } = params;
 
     try {
+      const chainName = getCasperSdkChainName(network);
       const entryPoint = 'deposit';
 
       const rawArgsBytes = Args.fromMap({}).toBytes();
@@ -495,7 +496,6 @@ export class DexContractRepository implements IDexContractRepository {
       });
 
       const paymentMotes = DEX_PAYMENT_AMOUNT.wrap;
-      const chainName = CasperSdkNetworkName[network];
 
       if (useTransactionV1) {
         const transaction = await createSessionWasmTransaction({
@@ -534,6 +534,7 @@ export class DexContractRepository implements IDexContractRepository {
     const { network, publicKey, rawAmount, useTransactionV1 } = params;
 
     try {
+      const chainName = getCasperSdkChainName(network);
       const entryPoint = 'withdraw';
 
       const rawArgsBytes = Args.fromMap({
@@ -554,7 +555,6 @@ export class DexContractRepository implements IDexContractRepository {
       });
 
       const paymentMotes = DEX_PAYMENT_AMOUNT.unwrap;
-      const chainName = CasperSdkNetworkName[network];
 
       if (useTransactionV1) {
         const transaction = await createSessionWasmTransaction({
