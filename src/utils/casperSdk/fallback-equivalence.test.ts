@@ -1,8 +1,15 @@
 import {
+  AuctionManagerEntryPoint,
+  ContractHash,
+  Deploy,
+  ExecutableDeployItem,
   KeyAlgorithm,
+  makeAuctionManagerDeploy,
   makeCep18TransferDeploy,
   makeCsprTransferDeploy,
+  ModuleBytes,
   PrivateKey,
+  StoredContractByHash,
   Transaction,
 } from 'casper-js-sdk';
 import { FallbackDeployMismatchError, FallbackDeployMismatchField } from '../../domain';
@@ -84,6 +91,32 @@ const auction = (over: object = {}, api = '2.0.0') =>
   );
 
 const fallbackOf = (built: IBuiltCasperTransaction) => Transaction.fromDeploy(built.fallbackDeploy);
+
+const OTHER_CONTRACT = 'ee'.repeat(32);
+const WASM = Uint8Array.from([0x00, 0x61, 0x73, 0x6d]);
+
+const withBody = (
+  deploy: Deploy,
+  body: { payment?: ExecutableDeployItem; session?: ExecutableDeployItem },
+) =>
+  Transaction.fromDeploy(
+    Deploy.makeDeploy(
+      deploy.header,
+      body.payment ?? deploy.payment,
+      body.session ?? deploy.session,
+    ),
+  );
+
+const item = (variants: Partial<ExecutableDeployItem>) =>
+  Object.assign(new ExecutableDeployItem(), variants);
+
+/** A copy of `deploy` whose header and hash are those of `hidden`; its body stays visible. */
+const withHiddenBody = (deploy: Deploy, hidden: Deploy) => {
+  const tampered = Deploy.fromJSON(Deploy.toJSON(deploy));
+  tampered.header.bodyHash = hidden.header.bodyHash;
+  tampered.hash = hidden.hash;
+  return tampered;
+};
 
 const expectMismatch = (run: () => void, field: FallbackDeployMismatchField) => {
   let thrown: unknown;
@@ -244,5 +277,162 @@ describe('assertFallbackEquivalent', () => {
         () => assertFallbackEquivalent(cspr({ memo: '0' }).transaction, fallbackOf(cspr())),
         'args',
       ));
+  });
+  describe('refuses a fallback whose bytes say something else', () => {
+    it('a CSPR session that also carries module bytes', () => {
+      const built = cspr();
+      const { transfer } = built.fallbackDeploy.session;
+      expectMismatch(
+        () =>
+          assertFallbackEquivalent(
+            built.transaction,
+            withBody(built.fallbackDeploy, {
+              session: item({ transfer, moduleBytes: new ModuleBytes(WASM, transfer!.args) }),
+            }),
+          ),
+        'target',
+      );
+    });
+
+    it('a module-bytes session carrying the transfer args', () => {
+      const built = cspr();
+      expectMismatch(
+        () =>
+          assertFallbackEquivalent(
+            built.transaction,
+            withBody(built.fallbackDeploy, {
+              session: item({
+                moduleBytes: new ModuleBytes(WASM, built.fallbackDeploy.session.transfer!.args),
+              }),
+            }),
+          ),
+        'target',
+      );
+    });
+
+    it('a CEP-18 session that also calls another contract by hash', () => {
+      const built = cep18();
+      const versioned = built.fallbackDeploy.session.storedVersionedContractByHash!;
+      expectMismatch(
+        () =>
+          assertFallbackEquivalent(
+            built.transaction,
+            withBody(built.fallbackDeploy, {
+              session: item({
+                storedVersionedContractByHash: versioned,
+                storedContractByHash: new StoredContractByHash(
+                  ContractHash.newContract(OTHER_CONTRACT),
+                  versioned.entryPoint,
+                  versioned.args,
+                ),
+              }),
+            }),
+          ),
+        'target',
+      );
+    });
+
+    it('an auction session that also carries module bytes', () => {
+      const built = auction();
+      const stored = built.fallbackDeploy.session.storedContractByHash!;
+      expectMismatch(
+        () =>
+          assertFallbackEquivalent(
+            built.transaction,
+            withBody(built.fallbackDeploy, {
+              session: item({
+                storedContractByHash: stored,
+                moduleBytes: new ModuleBytes(WASM, stored.args),
+              }),
+            }),
+          ),
+        'target',
+      );
+    });
+
+    it('a delegate call on a contract other than the auction', () =>
+      expectMismatch(
+        () =>
+          assertFallbackEquivalent(
+            auction().transaction,
+            Transaction.fromDeploy(
+              makeAuctionManagerDeploy({
+                contractEntryPoint: AuctionManagerEntryPoint.delegate,
+                delegatorPublicKeyHex: sender,
+                validatorPublicKeyHex: validator,
+                amount: '500000000000',
+                paymentAmount: '2500000000',
+                chainName: 'casper-test' as never,
+                contractHash: OTHER_CONTRACT,
+                timestamp: TS,
+              }),
+            ),
+          ),
+        'target',
+      ));
+
+    it('payment code instead of standard payment', () => {
+      const built = cep18();
+      expectMismatch(
+        () =>
+          assertFallbackEquivalent(
+            built.transaction,
+            withBody(built.fallbackDeploy, {
+              payment: item({
+                moduleBytes: new ModuleBytes(WASM, built.fallbackDeploy.payment.getArgs()),
+              }),
+            }),
+          ),
+        'payment',
+      );
+    });
+
+    it('standard payment that also calls a stored contract', () => {
+      const built = cep18();
+      const { moduleBytes } = built.fallbackDeploy.payment;
+      expectMismatch(
+        () =>
+          assertFallbackEquivalent(
+            built.transaction,
+            withBody(built.fallbackDeploy, {
+              payment: item({
+                moduleBytes,
+                storedContractByHash: new StoredContractByHash(
+                  ContractHash.newContract(OTHER_CONTRACT),
+                  'pay',
+                  moduleBytes!.args,
+                ),
+              }),
+            }),
+          ),
+        'payment',
+      );
+    });
+
+    it('a header that commits to a hidden body', () => {
+      const built = cspr();
+      const hidden = cspr({ transferAmountMotes: '999999999999' }).fallbackDeploy;
+      expectMismatch(
+        () =>
+          assertFallbackEquivalent(
+            built.transaction,
+            Transaction.fromDeploy(withHiddenBody(built.fallbackDeploy, hidden)),
+          ),
+        'hash',
+      );
+    });
+
+    it("a Deploy-backed transaction showing another body under the fallback's hash", () => {
+      const built = cspr({}, '1.5.8');
+      const otherBody = cspr({ transferAmountMotes: '999999999999' }, '1.5.8').fallbackDeploy;
+      expectMismatch(
+        () =>
+          assertFallbackEquivalent(
+            Transaction.fromDeploy(withHiddenBody(otherBody, built.fallbackDeploy)),
+            fallbackOf(built),
+          ),
+        'hash',
+      );
+    });
   });
 });

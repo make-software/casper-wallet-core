@@ -4,6 +4,7 @@ import {
   CLValueParser,
   Conversions,
   Deploy,
+  ExecutableDeployItem,
   Transaction,
   TransactionEntryPointEnum,
 } from 'casper-js-sdk';
@@ -19,6 +20,30 @@ const AUCTION_ENTRY_POINTS: Partial<Record<TransactionEntryPointEnum, string>> =
   [TransactionEntryPointEnum.Delegate]: 'delegate',
   [TransactionEntryPointEnum.Undelegate]: 'undelegate',
   [TransactionEntryPointEnum.Redelegate]: 'redelegate',
+};
+
+const DEPLOY_ITEM_VARIANTS = [
+  'moduleBytes',
+  'storedContractByHash',
+  'storedContractByName',
+  'storedVersionedContractByHash',
+  'storedVersionedContractByName',
+  'transfer',
+] as const;
+
+type DeployItemVariant = (typeof DEPLOY_ITEM_VARIANTS)[number];
+
+const soleVariant = (item: ExecutableDeployItem): DeployItemVariant | undefined => {
+  const present = DEPLOY_ITEM_VARIANTS.filter(variant => item[variant] !== undefined);
+  return present.length === 1 ? present[0] : undefined;
+};
+
+const hashesMatchBody = (deploy: Deploy): boolean => {
+  try {
+    return deploy.validate();
+  } catch {
+    return false;
+  }
 };
 
 const stripHashPrefix = (hash: string) => hash.replace(/^(hash-|contract-)/, '').toLowerCase();
@@ -51,8 +76,14 @@ export const assertFallbackEquivalent = (transaction: Transaction, fallback: Tra
     return fail('kind');
   }
 
-  if (transaction.getDeploy()) {
-    if (transaction.hash.toHex() !== fallback.hash.toHex()) {
+  if (!hashesMatchBody(deploy)) {
+    fail('hash');
+  }
+
+  const transactionDeploy = transaction.getDeploy();
+
+  if (transactionDeploy) {
+    if (!hashesMatchBody(transactionDeploy) || transaction.hash.toHex() !== fallback.hash.toHex()) {
       fail('hash');
     }
 
@@ -82,7 +113,9 @@ export const assertFallbackEquivalent = (transaction: Transaction, fallback: Tra
   }
 
   const deployPayment = deploy.payment.getArgs()?.getByName('amount')?.toString();
-  const standardDeployPayment = deploy.payment.moduleBytes?.moduleBytes.length === 0;
+  const standardDeployPayment =
+    soleVariant(deploy.payment) === 'moduleBytes' &&
+    deploy.payment.moduleBytes?.moduleBytes.length === 0;
 
   if (
     !limited?.standardPayment ||
@@ -94,6 +127,7 @@ export const assertFallbackEquivalent = (transaction: Transaction, fallback: Tra
   }
 
   const { session } = deploy;
+  const sessionVariant = soleVariant(session);
   const { native, stored } = transaction.target;
   const { type, customEntryPoint } = transaction.entryPoint;
   let deployEntryPoint: string | undefined;
@@ -102,7 +136,7 @@ export const assertFallbackEquivalent = (transaction: Transaction, fallback: Tra
     const auctionEntryPoint = AUCTION_ENTRY_POINTS[type];
 
     if (type === TransactionEntryPointEnum.Transfer) {
-      if (!session.transfer) {
+      if (sessionVariant !== 'transfer') {
         fail('target');
       }
 
@@ -111,6 +145,7 @@ export const assertFallbackEquivalent = (transaction: Transaction, fallback: Tra
       const auctionHash = AuctionManagerContractHashMap[transaction.chainName as CasperNetworkName];
 
       if (
+        sessionVariant !== 'storedContractByHash' ||
         !session.storedContractByHash ||
         !auctionHash ||
         stripHashPrefix(session.storedContractByHash.hash.hash.toHex()) !==
@@ -132,6 +167,7 @@ export const assertFallbackEquivalent = (transaction: Transaction, fallback: Tra
     const versioned = session.storedVersionedContractByHash;
 
     if (
+      sessionVariant !== 'storedVersionedContractByHash' ||
       !versioned ||
       versioned.hash.hash.toHex().toLowerCase() !== addr.toHex().toLowerCase() ||
       (versioned.version ?? null) !== (version ?? null)
