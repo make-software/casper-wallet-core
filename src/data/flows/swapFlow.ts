@@ -139,9 +139,10 @@ const submitLeg = async function* (
 };
 
 /**
- * The approve-then-swap sequence. The approval leg, when required, is always awaited on chain
- * before the swap is built — submitting the swap first spends the payment on a transaction that
- * reverts against a not-yet-landed allowance.
+ * The approve-then-swap sequence. A required approval is awaited on chain before the submitted
+ * swap is built, so the swap never reverts against a not-yet-landed allowance. The swap is also
+ * built once before the approval is signed, and discarded, so a swap the repository refuses
+ * fails the approval leg with nothing signed.
  */
 const runSwap = async function* (
   deps: ISwapFlowDeps,
@@ -175,6 +176,19 @@ const runSwap = async function* (
 
     return;
   }
+
+  const buildSwap = () =>
+    deps.dexContractRepository.buildSwapTransaction({
+      network: deps.network,
+      publicKey: deps.publicKey,
+      firstToken,
+      secondToken,
+      path,
+      quoteType,
+      slippage,
+      deadline,
+      useTransactionV1: deps.supportsTransactionV1,
+    });
 
   yield { type: 'approval:checking' };
 
@@ -247,6 +261,14 @@ const runSwap = async function* (
 
     yield { type: 'approval:confirmed' };
   } else {
+    try {
+      await buildSwap();
+    } catch (error) {
+      yield { type: 'failed', leg: 'approval', error };
+
+      return;
+    }
+
     const approved = yield* submitLeg(deps, signal, 'approval', { awaitSettlement: true }, () =>
       deps.dexContractRepository.buildApprovalTransaction({
         network: deps.network,
@@ -263,19 +285,7 @@ const runSwap = async function* (
     }
   }
 
-  yield* submitLeg(deps, signal, 'swap', { awaitSettlement }, () =>
-    deps.dexContractRepository.buildSwapTransaction({
-      network: deps.network,
-      publicKey: deps.publicKey,
-      firstToken,
-      secondToken,
-      path,
-      quoteType,
-      slippage,
-      deadline,
-      useTransactionV1: deps.supportsTransactionV1,
-    }),
-  );
+  yield* submitLeg(deps, signal, 'swap', { awaitSettlement }, buildSwap);
 };
 
 const toResult = (events: SwapFlowEvent[]): ISwapFlowResult => {
