@@ -65,6 +65,21 @@ export const createContractEntryPointCaches = () => {
   };
 };
 
+/** `decimals` values by contract version address. */
+export type Cep18DecimalsCache = LRUCache<string, number>;
+
+/** One {@link Cep18DecimalsCache} per network, created on first use. */
+export const createCep18DecimalsCaches = () => {
+  const caches = new Map<string, Cep18DecimalsCache>();
+
+  return (network: string): Cep18DecimalsCache => {
+    const cache = caches.get(network) ?? new LRUCache({ max: 500 });
+    caches.set(network, cache);
+
+    return cache;
+  };
+};
+
 /**
  * Entry point type of the stored contract `tx` calls, read from the node's latest state, and the
  * package version it resolves to (`null` for a contract hash or name target): the pinned one, else
@@ -517,4 +532,71 @@ function pickVersion(
           : best,
       null,
     );
+}
+
+/**
+ * The U8 in the `decimals` named key of package `contractPackageHash` (hex, no prefix) at
+ * `version`, or at its highest enabled version when `version` is `null`. `null` when the node's
+ * answer lacks a step or the value is not a U8. Throws like {@link resolveTxTargetEntryPoint}
+ * when the node cannot be reached.
+ */
+export async function readCep18Decimals(
+  contractPackageHash: string,
+  version: { contractVersion: number; protocolVersionMajor: number } | null,
+  rpcClient: RpcClient,
+  cache?: Cep18DecimalsCache,
+  log?: ILogger,
+): Promise<number | null> {
+  try {
+    const pkg = await readPackage(contractPackageHash, rpcClient, log);
+    const picked =
+      pkg &&
+      pickVersion(
+        pkg,
+        version
+          ? {
+              version: version.contractVersion,
+              protocolVersionMajor: version.protocolVersionMajor,
+            }
+          : { protocolVersionMajor: null },
+      );
+
+    if (!picked) {
+      return null;
+    }
+
+    const cached = cache?.get(picked.addrHex);
+
+    if (cached !== undefined) {
+      return cached;
+    }
+
+    const namedKeys = picked.isEntity
+      ? (
+          await rpc(() =>
+            rpcClient.getLatestEntity(
+              new EntityIdentifier(
+                undefined,
+                undefined,
+                EntityAddr.fromPrefixedString(`entity-contract-${picked.addrHex}`),
+              ),
+            ),
+          ).catch(e => nullUnlessUnreachable(e, log))
+        )?.entity?.addressableEntity?.namedKeys
+      : (await queryOrNull(rpcClient, `hash-${picked.addrHex}`, [], log))?.storedValue.contract
+          ?.namedKeys;
+    const key = namedKeys?.find(k => k.name === 'decimals')?.key;
+    const u8 =
+      key &&
+      (await queryOrNull(rpcClient, key.toPrefixedString(), [], log))?.storedValue.clValue?.ui8;
+    const decimals = u8 ? Number(u8.getValue()) : null;
+
+    if (decimals !== null) {
+      cache?.set(picked.addrHex, decimals);
+    }
+
+    return decimals;
+  } catch (e) {
+    return nullUnlessUnreachable(e, log);
+  }
 }

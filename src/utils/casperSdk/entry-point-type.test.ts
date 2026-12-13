@@ -21,8 +21,10 @@ import {
 
 import type { ILogger } from '../../domain';
 import {
+  createCep18DecimalsCaches,
   createContractEntryPointCaches,
   getEntryPointAuthorityReason,
+  readCep18Decimals,
   resolvePackageEntryPoint,
   resolveTxTargetEntryPoint,
 } from './entry-point-type';
@@ -38,12 +40,15 @@ const C2 = 'c2'.repeat(32);
 const C3 = 'c3'.repeat(32);
 const C4 = 'c4'.repeat(32);
 
-const contract = (entryPoints: Array<[string, string]>) => ({
+const contract = (
+  entryPoints: Array<[string, string]>,
+  namedKeys: Array<{ name: string; key: string }> = [],
+) => ({
   Contract: {
     contract_package_hash: `contract-package-${PACKAGE}`,
     contract_wasm_hash:
       'contract-wasm-514ccac4760dd89d6a83719e2163bc80c218266a9e4390c114cf73b23fcc5fc5',
-    named_keys: [],
+    named_keys: namedKeys,
     entry_points: entryPoints.map(([name, type]) => ({
       name,
       args: [],
@@ -90,7 +95,13 @@ const fakeNode = (
     status = {},
     entityError,
     failFirst,
-  }: { status?: IFakeStatus; entityError?: Error; failFirst?: Error } = {},
+    failOn = {},
+  }: {
+    status?: IFakeStatus;
+    entityError?: Error;
+    failFirst?: Error;
+    failOn?: Record<string, Error>;
+  } = {},
 ) => {
   const queries: string[] = [];
   const statusReads: string[] = [];
@@ -139,6 +150,9 @@ const fakeNode = (
         return res;
       }
       const { key, path } = req.params as { key: string; path: string[] };
+      if (key in failOn) {
+        throw failOn[key];
+      }
       const id = at(key, path);
       queries.push(id);
       const res = new RpcResponse();
@@ -428,7 +442,10 @@ const smartContract = (
   },
 });
 
-const addressableEntity = (entryPoints: Array<[string, string]>) => ({
+const addressableEntity = (
+  entryPoints: Array<[string, string]>,
+  namedKeys: Array<{ name: string; key: string }> = [],
+) => ({
   entity: {
     protocol_version: '2.0.0',
     entity_kind: { SmartContract: 'VmCasperV1' },
@@ -444,7 +461,7 @@ const addressableEntity = (entryPoints: Array<[string, string]>) => ({
     ],
     action_thresholds: { deployment: 1, upgrade_management: 1, key_management: 1 },
   },
-  named_keys: [],
+  named_keys: namedKeys,
   entry_points: entryPoints.map(([name, type]) => ({
     V1CasperVm: {
       name,
@@ -1199,5 +1216,170 @@ describe('getEntryPointAuthorityReason', () => {
     ['undefined', undefined, 'unverifiedEntryPoint'],
   ])('maps %s', (_, type, expected) => {
     expect(getEntryPointAuthorityReason(type)).toBe(expected);
+  });
+});
+
+describe('readCep18Decimals', () => {
+  const DECIMALS_UREF = 'uref-14ce391a6909da5e137031207a5875929f36f23ffd8d4cf60aec0c4914c0cb7c-007';
+  const OTHER_UREF = 'uref-24ce391a6909da5e137031207a5875929f36f23ffd8d4cf60aec0c4914c0cb7c-007';
+  const DECIMALS_KEY = { name: 'decimals', key: DECIMALS_UREF };
+  const u8 = (value: number) => ({
+    CLValue: { cl_type: 'U8', bytes: value.toString(16).padStart(2, '0'), parsed: value },
+  });
+  const tokenState = (c2Keys: Array<{ name: string; key: string }> = [DECIMALS_KEY]) => ({
+    [at(`hash-${PACKAGE}`)]: contractPackage([
+      [1, C1],
+      [2, C2],
+    ]),
+    [at(`hash-${C1}`)]: contract([], [{ name: 'decimals', key: OTHER_UREF }]),
+    [at(`hash-${C2}`)]: contract([], c2Keys),
+    [at(DECIMALS_UREF)]: u8(9),
+    [at(OTHER_UREF)]: u8(6),
+  });
+  const newLog = () => ({ reportError: jest.fn() }) as unknown as ILogger;
+
+  it('reads the highest version', async () => {
+    const node = fakeNode(tokenState());
+
+    await expect(readCep18Decimals(PACKAGE, null, node.client)).resolves.toBe(9);
+    expect(node.queries).toEqual([at(`hash-${PACKAGE}`), at(`hash-${C2}`), at(DECIMALS_UREF)]);
+  });
+
+  it('reads a pinned older version', async () => {
+    const node = fakeNode(tokenState());
+    const version = { contractVersion: 1, protocolVersionMajor: 2 };
+
+    await expect(readCep18Decimals(PACKAGE, version, node.client)).resolves.toBe(6);
+  });
+
+  it('gives null for a pinned disabled version', async () => {
+    const node = fakeNode({
+      ...tokenState(),
+      [at(`hash-${PACKAGE}`)]: contractPackage(
+        [
+          [1, C1],
+          [2, C2],
+        ],
+        [[2, 2]],
+      ),
+    });
+    const version = { contractVersion: 2, protocolVersionMajor: 2 };
+
+    await expect(readCep18Decimals(PACKAGE, version, node.client)).resolves.toBeNull();
+  });
+
+  it('gives null for a pinned version the package does not have', async () => {
+    const node = fakeNode(tokenState());
+    const version = { contractVersion: 7, protocolVersionMajor: 2 };
+
+    await expect(readCep18Decimals(PACKAGE, version, node.client)).resolves.toBeNull();
+  });
+
+  it('reads the decimals of an addressable entity', async () => {
+    const node = fakeNode({
+      [at(`package-${AE_PACKAGE}`)]: smartContract(),
+      [entityAt(E1)]: addressableEntity([], [{ name: 'decimals', key: OTHER_UREF }]),
+      [entityAt(E2)]: addressableEntity([], [DECIMALS_KEY]),
+      [at(DECIMALS_UREF)]: u8(18),
+      [at(OTHER_UREF)]: u8(6),
+    });
+
+    await expect(readCep18Decimals(AE_PACKAGE, null, node.client)).resolves.toBe(18);
+  });
+
+  it('gives null without a decimals named key', async () => {
+    const node = fakeNode(tokenState([{ name: 'name', key: OTHER_UREF }]));
+
+    await expect(readCep18Decimals(PACKAGE, null, node.client)).resolves.toBeNull();
+  });
+
+  it('gives null when the value is not a U8', async () => {
+    const node = fakeNode({
+      ...tokenState(),
+      [at(DECIMALS_UREF)]: { CLValue: { cl_type: 'U32', bytes: '09000000', parsed: 9 } },
+    });
+
+    await expect(readCep18Decimals(PACKAGE, null, node.client)).resolves.toBeNull();
+  });
+
+  it('gives null without logging when the URef is absent', async () => {
+    const rest: Record<string, unknown> = tokenState();
+    delete rest[at(DECIMALS_UREF)];
+    const log = newLog();
+
+    await expect(
+      readCep18Decimals(PACKAGE, null, fakeNode(rest).client, undefined, log),
+    ).resolves.toBeNull();
+    expect(log.reportError).not.toHaveBeenCalled();
+  });
+
+  it('gives null when the package is absent', async () => {
+    await expect(readCep18Decimals(PACKAGE, null, fakeNode({}).client)).resolves.toBeNull();
+  });
+
+  it('rejects when the URef read is lost in transit, and does not cache', async () => {
+    const error = new Error(`${ErrProcessHttpRequest.message}, details: fetch failed`);
+    const cache = createCep18DecimalsCaches()('testnet');
+
+    await expect(
+      readCep18Decimals(
+        PACKAGE,
+        null,
+        fakeNode(tokenState(), { failOn: { [DECIMALS_UREF]: error } }).client,
+        cache,
+      ),
+    ).rejects.toBe(error);
+    expect(cache.size).toBe(0);
+  });
+
+  it('rejects when the package read gives an HTTP 503, and does not cache', async () => {
+    const error = new HttpError(503, new Error('Service Unavailable'));
+    const cache = createCep18DecimalsCaches()('testnet');
+
+    await expect(readCep18Decimals(PACKAGE, null, unreachableNode(error), cache)).rejects.toBe(
+      error,
+    );
+    expect(cache.size).toBe(0);
+  });
+
+  it('reports an unexpected exception once and gives null', async () => {
+    const node = fakeNode({ [at(`package-${PACKAGE}`)]: { SmartContract: { versions: null } } });
+    const log = newLog();
+
+    await expect(readCep18Decimals(PACKAGE, null, node.client, undefined, log)).resolves.toBeNull();
+    expect(log.reportError).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads only the package again on a cache hit', async () => {
+    const node = fakeNode(tokenState());
+    const cache = createCep18DecimalsCaches()('testnet');
+
+    await readCep18Decimals(PACKAGE, null, node.client, cache);
+    node.queries.length = 0;
+
+    await expect(readCep18Decimals(PACKAGE, null, node.client, cache)).resolves.toBe(9);
+    expect(node.queries).toEqual([at(`hash-${PACKAGE}`)]);
+  });
+
+  it('keeps a cache per network', async () => {
+    const node = fakeNode(tokenState());
+    const caches = createCep18DecimalsCaches();
+
+    await readCep18Decimals(PACKAGE, null, node.client, caches('testnet'));
+    node.queries.length = 0;
+
+    await expect(readCep18Decimals(PACKAGE, null, node.client, caches('mainnet'))).resolves.toBe(9);
+    expect(node.queries).toEqual([at(`hash-${PACKAGE}`), at(`hash-${C2}`), at(DECIMALS_UREF)]);
+  });
+
+  it('does not cache a failed read', async () => {
+    const cache = createCep18DecimalsCaches()('testnet');
+
+    await expect(
+      readCep18Decimals(PACKAGE, null, fakeNode(tokenState([])).client, cache),
+    ).resolves.toBeNull();
+    await expect(
+      readCep18Decimals(PACKAGE, null, fakeNode(tokenState()).client, cache),
+    ).resolves.toBe(9);
   });
 });
