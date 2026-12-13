@@ -4,6 +4,30 @@ All notable changes to **CasperWalletCore** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `SwapQuoteMismatchError` and `isSwapQuoteMismatchError`. `getQuote` throws it when the quote's
+  exact-side amount (`amountIn` for ExactIn, `amountOut` for ExactOut) is not the requested raw
+  amount. It is a `SwapError` of type `'getQuote'`, so it arrives in `useSwapTokens`'
+  `quoteData.error` and `quotedTrade` stays `null`; show it as "quote unavailable".
+
+### Changed
+
+- `useSwapTokens`: while `quoteData.error` is set, `quotedTrade` is `null` and `isFormValid` is
+  `false`, including when a refresh fails after a good quote. Until now the last good quote
+  stayed signable. The last quote may still be displayed; disable the swap action on
+  `quotedTrade === null`.
+
+### Fixed
+
+- Swap and wrap flows: `cancel()` during submission no longer drops a transaction that was
+  broadcast. The flow emits `approval:sent` / `swap:sent` / `wrap:sent` with the hash, then
+  `cancelled`, and the `cancelled` result carries `approvalHash` / `swapHash` / `wrapHash`.
+  A `cancelled` result with a hash means the transaction is on its way: do not offer to resubmit
+  it.
+
 ## [2.1.0] - 2026-11-02 — EIP-712: Permit2 and a stricter signing screen
 
 The approval screen now shows exactly what is hashed, and typed data it cannot show faithfully
