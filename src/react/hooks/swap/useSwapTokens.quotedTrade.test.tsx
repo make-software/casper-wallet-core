@@ -1,9 +1,19 @@
 /**
  * @jest-environment jsdom
  */
+import '../../../__test-utils__/textEncoder';
+
 import { act, waitFor } from '@testing-library/react';
 
 import { useSwapTokens } from './useSwapTokens';
+
+import { createMockHttpProvider } from '../../../__test-utils__';
+import { SwapRepository } from '../../../data/repositories/swap';
+import {
+  isSwapQuoteMismatchError,
+  TradeApiUrl,
+  WrappedCsprContractPackageHash,
+} from '../../../domain';
 
 import {
   renderHookWithQueryClient,
@@ -78,6 +88,91 @@ describe('useSwapTokens quotedTrade', () => {
       firstToken: { id: TOKEN_IN.id, amountFormatted: '1.5', amountRaw: '1500000000' },
       secondToken: { id: TOKEN_OUT.id, amountFormatted: '2.25', amountRaw: '2250000' },
       path: [TOKEN_IN.packageHash, TOKEN_OUT.packageHash],
+    });
+  });
+});
+
+describe('useSwapTokens quotedTrade against the requested amount', () => {
+  const renderWithRawQuote = (rawQuote: Record<string, unknown>) => {
+    const http = createMockHttpProvider();
+    http.get.mockResolvedValue({ data: rawQuote });
+    const swapRepository = new SwapRepository(http, TradeApiUrl, WrappedCsprContractPackageHash);
+    jest.spyOn(swapRepository, 'getDexTokens').mockResolvedValue([TOKEN_IN, TOKEN_OUT]);
+    const { tokensRepository, dexContractRepository } = makeDeps(null);
+
+    return renderHookWithQueryClient(() =>
+      useSwapTokens({
+        network,
+        activePublicKey: TEST_PUBLIC_KEY,
+        slippage: 3,
+        swapRepository,
+        tokensRepository,
+        dexContractRepository,
+      }),
+    );
+  };
+
+  const rawQuote = (amountIn: string, amountOut: string) => ({
+    amount_in: amountIn,
+    amount_out: amountOut,
+    execution_price: '0.5',
+    mid_price: '0.5',
+    path: [TOKEN_IN.packageHash, TOKEN_OUT.packageHash],
+    price_impact: '0.01',
+    recommended_slippage_bps: '50',
+    type_id: 1,
+  });
+
+  it('gives no quotedTrade when the ExactIn quote is for a different amount_in', async () => {
+    const { result } = renderWithRawQuote(rawQuote('8000000000', '4000000'));
+
+    await act(async () => {
+      result.current.setInitialTokens(TOKEN_IN, TOKEN_OUT);
+    });
+    await act(async () => {
+      result.current.updateAmount('first', '9');
+    });
+
+    await waitFor(() => expect(result.current.quoteData.error).toBeTruthy(), { timeout: 3000 });
+
+    expect(isSwapQuoteMismatchError(result.current.quoteData.error)).toBe(true);
+    expect(result.current.quoteData.data).toBeUndefined();
+    expect(result.current.quotedTrade).toBeNull();
+    expect(result.current.isFormValid).toBe(false);
+  });
+
+  it('gives no quotedTrade when the ExactOut quote is for a different amount_out', async () => {
+    const { result } = renderWithRawQuote(rawQuote('4000000000', '1999999'));
+
+    await act(async () => {
+      result.current.setInitialTokens(TOKEN_IN, TOKEN_OUT);
+    });
+    await act(async () => {
+      result.current.updateAmount('second', '2');
+    });
+
+    await waitFor(() => expect(result.current.quoteData.error).toBeTruthy(), { timeout: 3000 });
+
+    expect(isSwapQuoteMismatchError(result.current.quoteData.error)).toBe(true);
+    expect(result.current.quotedTrade).toBeNull();
+  });
+
+  it('builds quotedTrade when the ExactIn quote is for the requested amount_in', async () => {
+    const { result } = renderWithRawQuote(rawQuote('9000000000', '4500000'));
+
+    await act(async () => {
+      result.current.setInitialTokens(TOKEN_IN, TOKEN_OUT);
+    });
+    await act(async () => {
+      result.current.updateAmount('first', '9');
+    });
+
+    await waitFor(() => expect(result.current.quotedTrade).not.toBeNull(), { timeout: 3000 });
+
+    expect(result.current.quoteData.error).toBeNull();
+    expect(result.current.quotedTrade).toMatchObject({
+      firstToken: { amountRaw: '9000000000' },
+      secondToken: { amountRaw: '4500000' },
     });
   });
 });

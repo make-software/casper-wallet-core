@@ -2,6 +2,8 @@ import { SwapRepository } from './index';
 import { createMockHttpProvider } from '../../../__test-utils__';
 import {
   HttpClientError,
+  isSwapError,
+  isSwapQuoteMismatchError,
   SwapError,
   SwapQuoteType,
   TradeApiUrl,
@@ -60,6 +62,90 @@ const makeRawSwapQuote = (overrides: Partial<RawSwapQuote> = {}): RawSwapQuote =
 
 describe('SwapRepository', () => {
   describe('getQuote', () => {
+    describe('exact-side amount check', () => {
+      const tokenIn = { id: 'token-in-id', packageHash: 'token-in-hash', decimals: 9 } as never;
+      const tokenOut = { id: 'token-out-id', packageHash: 'token-out-hash', decimals: 9 } as never;
+
+      const quoteFor = (raw: Partial<RawSwapQuote>, amount: string, typeId: SwapQuoteType) => {
+        const http = createMockHttpProvider();
+        http.get.mockResolvedValueOnce({ data: makeRawSwapQuote(raw) });
+        const repo = new SwapRepository(http, TradeApiUrl, WrappedCsprContractPackageHash);
+
+        return repo.getQuote({ network: 'mainnet', tokenIn, tokenOut, amount, typeId });
+      };
+
+      it('resolves an ExactIn quote whose amount_in is the requested amount', async () => {
+        await expect(
+          quoteFor({ amount_in: '2000000000' }, '2000000000', SwapQuoteType.ExactIn),
+        ).resolves.toMatchObject({ amountIn: '2000000000' });
+      });
+
+      it('rejects an ExactIn quote whose amount_in differs from the requested amount', async () => {
+        const error = await quoteFor(
+          { amount_in: '1999999999' },
+          '2000000000',
+          SwapQuoteType.ExactIn,
+        ).catch((e: unknown) => e);
+
+        expect(isSwapQuoteMismatchError(error)).toBe(true);
+        expect(isSwapError(error)).toBe(true);
+        expect(error).toMatchObject({
+          type: 'getQuote',
+          requestedAmount: '2000000000',
+          quotedAmount: '1999999999',
+          quoteType: SwapQuoteType.ExactIn,
+        });
+      });
+
+      it('ignores amount_out on an ExactIn quote', async () => {
+        await expect(
+          quoteFor(
+            { amount_in: '2000000000', amount_out: '1' },
+            '2000000000',
+            SwapQuoteType.ExactIn,
+          ),
+        ).resolves.toMatchObject({ amountOut: '1' });
+      });
+
+      it('resolves an ExactOut quote whose amount_out is the requested amount', async () => {
+        await expect(
+          quoteFor(
+            { amount_in: '3000000000', amount_out: '1000000000', type_id: SwapQuoteType.ExactOut },
+            '1000000000',
+            SwapQuoteType.ExactOut,
+          ),
+        ).resolves.toMatchObject({ amountOut: '1000000000' });
+      });
+
+      it('rejects an ExactOut quote whose amount_out differs, even when amount_in equals the request', async () => {
+        const error = await quoteFor(
+          { amount_in: '1000000000', amount_out: '1000000001', type_id: SwapQuoteType.ExactOut },
+          '1000000000',
+          SwapQuoteType.ExactOut,
+        ).catch((e: unknown) => e);
+
+        expect(isSwapQuoteMismatchError(error)).toBe(true);
+        expect(error).toMatchObject({
+          requestedAmount: '1000000000',
+          quotedAmount: '1000000001',
+          quoteType: SwapQuoteType.ExactOut,
+        });
+      });
+
+      it.each(['2000000000.0', ''])(
+        'rejects an exact-side amount that is not a raw integer string (%p)',
+        async amountIn => {
+          const error = await quoteFor(
+            { amount_in: amountIn },
+            '2000000000',
+            SwapQuoteType.ExactIn,
+          ).catch((e: unknown) => e);
+
+          expect(isSwapQuoteMismatchError(error)).toBe(true);
+        },
+      );
+    });
+
     it('sends the quote request with package hashes, amount, and type_id', async () => {
       const http = createMockHttpProvider();
       http.get.mockResolvedValueOnce({ data: makeRawSwapQuote() });

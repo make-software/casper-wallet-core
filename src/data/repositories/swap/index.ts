@@ -1,3 +1,5 @@
+import Decimal from 'decimal.js';
+
 import {
   CasperNetwork,
   CSPR_NATIVE_TOKEN_ID,
@@ -12,6 +14,8 @@ import {
   ISwapRepository,
   SwapError,
   SwapErrorType,
+  SwapQuoteMismatchError,
+  SwapQuoteType,
   ZERO_HASH,
 } from '../../../domain';
 import type { IHttpDataProvider } from '../../../domain';
@@ -19,6 +23,11 @@ import { DexTokenDto, SwapQuoteDto } from '../../dto/swap';
 import { DexTokenApiResponse, RawSwapQuote } from './types';
 
 export * from './types';
+
+const RAW_AMOUNT = /^\d+$/;
+
+const isSameRawAmount = (a: string, b: string): boolean =>
+  RAW_AMOUNT.test(a) && RAW_AMOUNT.test(b) && new Decimal(a).eq(b);
 
 // These requests go straight to the trade API rather than through the Casper Wallet cloud API,
 // so CSPR_API_PROXY_HEADERS do not apply.
@@ -46,7 +55,14 @@ export class SwapRepository implements ISwapRepository {
         errorType: 'getQuote',
       });
 
-      return new SwapQuoteDto(resp!.data, tokenIn, tokenOut, typeId);
+      const quote = resp!.data;
+      const quotedAmount = typeId === SwapQuoteType.ExactIn ? quote.amount_in : quote.amount_out;
+
+      if (!isSameRawAmount(quotedAmount, amount)) {
+        throw new SwapQuoteMismatchError(amount, quotedAmount, typeId);
+      }
+
+      return new SwapQuoteDto(quote, tokenIn, tokenOut, typeId);
     } catch (e) {
       this._processError(e, 'getQuote');
     }
