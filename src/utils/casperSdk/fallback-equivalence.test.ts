@@ -3,6 +3,8 @@ import {
   ContractHash,
   Deploy,
   ExecutableDeployItem,
+  FutureEraScheduling,
+  FutureTimestampScheduling,
   KeyAlgorithm,
   makeAuctionManagerDeploy,
   makeCep18TransferDeploy,
@@ -10,7 +12,18 @@ import {
   ModuleBytes,
   PrivateKey,
   StoredContractByHash,
+  StoredTarget,
+  StoredVersionedContractByHash,
+  Timestamp,
   Transaction,
+  TransactionEntryPoint,
+  TransactionEntryPointEnum,
+  TransactionInvocationTarget,
+  TransactionRuntime,
+  TransactionScheduling,
+  TransactionTarget,
+  TransactionV1,
+  TransactionV1Payload,
 } from 'casper-js-sdk';
 import { FallbackDeployMismatchError, FallbackDeployMismatchField } from '../../domain';
 import { assertFallbackEquivalent } from './fallback-equivalence';
@@ -118,6 +131,44 @@ const withHiddenBody = (deploy: Deploy, hidden: Deploy) => {
   return tampered;
 };
 
+/** `built`'s V1 rebuilt with the given payload fields replaced; its hash matches the new payload. */
+const rebuiltV1 = (
+  built: IBuiltCasperTransaction,
+  over: Partial<{
+    target: TransactionTarget;
+    entryPoint: TransactionEntryPoint;
+    scheduling: TransactionScheduling;
+  }>,
+) => {
+  const { payload } = built.transaction.getTransactionV1()!;
+  return Transaction.fromTransactionV1(
+    TransactionV1.makeTransactionV1(
+      TransactionV1Payload.build({
+        initiatorAddr: payload.initiatorAddr,
+        args: payload.fields.args,
+        ttl: payload.ttl,
+        pricingMode: payload.pricingMode,
+        timestamp: payload.timestamp,
+        chainName: payload.chainName,
+        transactionTarget: over.target ?? payload.fields.target,
+        entryPoint: over.entryPoint ?? payload.fields.entryPoint,
+        scheduling: over.scheduling ?? payload.fields.scheduling,
+      }),
+    ),
+  );
+};
+
+const storedTargetOf = (built: IBuiltCasperTransaction) =>
+  built.transaction.getTransactionV1()!.payload.fields.target.stored!;
+
+const withStoredTarget = (built: IBuiltCasperTransaction, over: Partial<StoredTarget>) =>
+  rebuiltV1(built, {
+    target: new TransactionTarget(
+      undefined,
+      Object.assign(new StoredTarget(), storedTargetOf(built), over),
+    ),
+  });
+
 const expectMismatch = (run: () => void, field: FallbackDeployMismatchField) => {
   let thrown: unknown;
   try {
@@ -154,6 +205,20 @@ describe('assertFallbackEquivalent', () => {
     ])('%s', (_name, build) => {
       const built = build();
       expect(() => assertFallbackEquivalent(built.transaction, fallbackOf(built))).not.toThrow();
+    });
+
+    it('a V1 rebuilt from its own payload', () => {
+      const built = cep18();
+      expect(() => assertFallbackEquivalent(rebuiltV1(built, {}), fallbackOf(built))).not.toThrow();
+    });
+
+    it('a V1 pinned to another protocol major: the caller confirms the version-only pin', () => {
+      expect(() =>
+        assertFallbackEquivalent(
+          cep18({ protocolVersionMajor: 1 }).transaction,
+          fallbackOf(cep18()),
+        ),
+      ).not.toThrow();
     });
 
     it('a Deploy-backed transaction and its own Deploy', () => {
@@ -277,6 +342,87 @@ describe('assertFallbackEquivalent', () => {
         () => assertFallbackEquivalent(cspr({ memo: '0' }).transaction, fallbackOf(cspr())),
         'args',
       ));
+    it('args the fallback adds', () =>
+      expectMismatch(
+        () => assertFallbackEquivalent(cspr().transaction, fallbackOf(cspr({ memo: '5' }))),
+        'args',
+      ));
+    it('entryPoint on a package', () => {
+      const built = nft({ nftStandard: 'CEP95' });
+      const versioned = built.fallbackDeploy.session.storedVersionedContractByHash!;
+      expectMismatch(
+        () =>
+          assertFallbackEquivalent(
+            built.transaction,
+            withBody(built.fallbackDeploy, {
+              session: item({
+                storedVersionedContractByHash: new StoredVersionedContractByHash(
+                  versioned.hash,
+                  'transfer',
+                  versioned.args,
+                  versioned.version,
+                ),
+              }),
+            }),
+          ),
+        'entryPoint',
+      );
+    });
+    it.each([
+      ['pinned V1, unpinned fallback', { contractVersion: 3 }, { contractVersion: undefined }],
+      ['unpinned V1, pinned fallback', { contractVersion: undefined }, { contractVersion: 3 }],
+    ])('target version, %s', (_name, tx, fallback) =>
+      expectMismatch(
+        () => assertFallbackEquivalent(cep18(tx).transaction, fallbackOf(cep18(fallback))),
+        'target',
+      ),
+    );
+    it.each([
+      [
+        'a future timestamp',
+        new TransactionScheduling(
+          undefined,
+          undefined,
+          new FutureTimestampScheduling(Timestamp.fromJSON(TS2)),
+        ),
+      ],
+      ['a future era', new TransactionScheduling(undefined, new FutureEraScheduling(42))],
+    ])('scheduling: %s', (_name, scheduling) =>
+      expectMismatch(
+        () => assertFallbackEquivalent(rebuiltV1(cspr(), { scheduling }), fallbackOf(cspr())),
+        'scheduling',
+      ),
+    );
+    it('target runtime', () =>
+      expectMismatch(
+        () =>
+          assertFallbackEquivalent(
+            withStoredTarget(cep18(), { runtime: TransactionRuntime.vmCasperV2() }),
+            fallbackOf(cep18()),
+          ),
+        'target',
+      ));
+    it('a native entry point that is neither a transfer nor an auction call', () =>
+      expectMismatch(
+        () =>
+          assertFallbackEquivalent(
+            rebuiltV1(cspr(), {
+              entryPoint: new TransactionEntryPoint(TransactionEntryPointEnum.AddBid),
+            }),
+            fallbackOf(cspr()),
+          ),
+        'target',
+      ));
+    it('a stored target addressed by contract hash', () => {
+      const built = cep18();
+      const id = Object.assign(new TransactionInvocationTarget(), {
+        byHash: storedTargetOf(built).id.byPackageHash!.addr,
+      });
+      expectMismatch(
+        () => assertFallbackEquivalent(withStoredTarget(built, { id }), fallbackOf(built)),
+        'target',
+      );
+    });
   });
   describe('refuses a fallback whose bytes say something else', () => {
     it('a CSPR session that also carries module bytes', () => {
@@ -433,6 +579,34 @@ describe('assertFallbackEquivalent', () => {
           ),
         'hash',
       );
+    });
+
+    it("a Deploy-backed fallback wrapper carrying the transaction's hash around another Deploy", () => {
+      const built = cspr({}, '1.5.8');
+      const forged = Transaction.fromDeploy(
+        cspr({ transferAmountMotes: '999999999999' }, '1.5.8').fallbackDeploy,
+      );
+      forged.hash = built.transaction.hash;
+      expectMismatch(() => assertFallbackEquivalent(built.transaction, forged), 'hash');
+    });
+
+    it('a V1 whose hash is not the hash of its payload', () => {
+      const tx = cspr().transaction;
+      tx.getTransactionV1()!.hash = cspr({ memo: '1' }).transaction.getTransactionV1()!.hash;
+      expectMismatch(() => assertFallbackEquivalent(tx, fallbackOf(cspr())), 'hash');
+    });
+
+    it('a V1 wrapper whose args differ from its payload', () => {
+      const elsewhere = cspr({ recipientPublicKeyHex: otherSender });
+      const tx = cspr().transaction;
+      tx.args = elsewhere.transaction.args;
+      expectMismatch(() => assertFallbackEquivalent(tx, fallbackOf(elsewhere)), 'args');
+    });
+
+    it('a fallback wrapper whose timestamp differs from its Deploy header', () => {
+      const fallback = fallbackOf(cspr({ timestamp: TS2 }));
+      fallback.timestamp = cspr().transaction.timestamp;
+      expectMismatch(() => assertFallbackEquivalent(cspr().transaction, fallback), 'timestamp');
     });
   });
 });

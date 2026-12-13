@@ -16,7 +16,8 @@ export interface ISignTransactionResponse {
 export interface ISignTransactionOptions {
   /**
    * Legacy Deploy equivalent for signers that cannot sign TransactionV1 (old Ledger apps). The
-   * Ledger signer refuses one that is not the Deploy form of the transaction.
+   * Ledger signer refuses one that is not the Deploy form of the transaction, but cannot check a
+   * pinned protocol major: pass one only when the version alone resolves to the same contract.
    */
   fallbackDeploy?: Deploy;
 }

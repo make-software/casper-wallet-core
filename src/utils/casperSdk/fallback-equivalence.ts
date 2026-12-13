@@ -8,7 +8,7 @@ import {
   Transaction,
   TransactionEntryPointEnum,
 } from 'casper-js-sdk';
-import type { CasperNetworkName } from 'casper-js-sdk';
+import type { CasperNetworkName, TransactionV1 } from 'casper-js-sdk';
 import Decimal from 'decimal.js';
 import {
   FallbackDeployMismatchError,
@@ -38,9 +38,9 @@ const soleVariant = (item: ExecutableDeployItem): DeployItemVariant | undefined 
   return present.length === 1 ? present[0] : undefined;
 };
 
-const hashesMatchBody = (deploy: Deploy): boolean => {
+const hashesMatchBody = (origin: Deploy | TransactionV1): boolean => {
   try {
-    return deploy.validate();
+    return origin.validate();
   } catch {
     return false;
   }
@@ -64,7 +64,10 @@ const argsByName = (args: Map<string, CLValue>): Map<string, string> => {
   return result;
 };
 
-/** @throws {FallbackDeployMismatchError} when `fallback` is not the Deploy form of `transaction`. */
+/**
+ * @throws {FallbackDeployMismatchError} when `fallback` is not the Deploy form of `transaction`.
+ * A Deploy cannot pin a protocol major: the caller confirms the version-only pin is bound.
+ */
 export const assertFallbackEquivalent = (transaction: Transaction, fallback: Transaction): void => {
   const fail = (field: FallbackDeployMismatchField): never => {
     throw new FallbackDeployMismatchError(field);
@@ -83,32 +86,50 @@ export const assertFallbackEquivalent = (transaction: Transaction, fallback: Tra
   const transactionDeploy = transaction.getDeploy();
 
   if (transactionDeploy) {
-    if (!hashesMatchBody(transactionDeploy) || transaction.hash.toHex() !== fallback.hash.toHex()) {
+    if (
+      !hashesMatchBody(transactionDeploy) ||
+      transactionDeploy.hash.toHex() !== deploy.hash.toHex()
+    ) {
       fail('hash');
     }
 
     return;
   }
 
-  if (!isKeysEqual(transaction.initiatorAddr.publicKey?.toHex(), deploy.header.account?.toHex())) {
+  const v1 = transaction.getTransactionV1();
+
+  if (!v1 || !hashesMatchBody(v1)) {
+    return fail('hash');
+  }
+
+  const { payload } = v1;
+  const { header } = deploy;
+
+  if (!isKeysEqual(payload.initiatorAddr.publicKey?.toHex(), header.account?.toHex())) {
     fail('initiator');
   }
 
-  if (transaction.chainName !== deploy.header.chainName) {
+  if (payload.chainName !== header.chainName) {
     fail('chainName');
   }
 
-  if (transaction.timestamp.toMilliseconds() !== fallback.timestamp.toMilliseconds()) {
+  if (payload.timestamp.toMilliseconds() !== header.timestamp.toMilliseconds()) {
     fail('timestamp');
   }
 
-  if (transaction.ttl.toMilliseconds() !== fallback.ttl.toMilliseconds()) {
+  if (payload.ttl.toMilliseconds() !== header.ttl.toMilliseconds()) {
     fail('ttl');
   }
 
-  const limited = transaction.pricingMode.paymentLimited;
+  const { scheduling } = payload.fields;
 
-  if (!limited || limited.gasPriceTolerance !== deploy.header.gasPrice) {
+  if (!scheduling.standard || scheduling.futureEra || scheduling.futureTimestamp) {
+    fail('scheduling');
+  }
+
+  const limited = payload.pricingMode.paymentLimited;
+
+  if (!limited || limited.gasPriceTolerance !== header.gasPrice) {
     fail('gasPrice');
   }
 
@@ -128,8 +149,8 @@ export const assertFallbackEquivalent = (transaction: Transaction, fallback: Tra
 
   const { session } = deploy;
   const sessionVariant = soleVariant(session);
-  const { native, stored } = transaction.target;
-  const { type, customEntryPoint } = transaction.entryPoint;
+  const { native, stored } = payload.fields.target;
+  const { type, customEntryPoint } = payload.fields.entryPoint;
   let deployEntryPoint: string | undefined;
 
   if (native) {
@@ -142,7 +163,7 @@ export const assertFallbackEquivalent = (transaction: Transaction, fallback: Tra
 
       deployEntryPoint = type;
     } else if (auctionEntryPoint) {
-      const auctionHash = AuctionManagerContractHashMap[transaction.chainName as CasperNetworkName];
+      const auctionHash = AuctionManagerContractHashMap[payload.chainName as CasperNetworkName];
 
       if (
         sessionVariant !== 'storedContractByHash' ||
@@ -167,6 +188,7 @@ export const assertFallbackEquivalent = (transaction: Transaction, fallback: Tra
     const versioned = session.storedVersionedContractByHash;
 
     if (
+      stored.runtime?.toJSON() !== 'VmCasperV1' ||
       sessionVariant !== 'storedVersionedContractByHash' ||
       !versioned ||
       versioned.hash.hash.toHex().toLowerCase() !== addr.toHex().toLowerCase() ||
@@ -182,7 +204,7 @@ export const assertFallbackEquivalent = (transaction: Transaction, fallback: Tra
     fail('target');
   }
 
-  const transactionArgs = argsByName(transaction.args.args);
+  const transactionArgs = argsByName(payload.fields.args.args);
   const deployArgs = argsByName(session.getArgs().args);
 
   if (

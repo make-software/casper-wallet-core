@@ -44,6 +44,7 @@ export type FallbackDeployMismatchField =
   | 'chainName'
   | 'timestamp'
   | 'ttl'
+  | 'scheduling'
   | 'gasPrice'
   | 'payment'
   | 'target'
