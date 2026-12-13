@@ -10,15 +10,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `isAmountUnknown` on the CEP-18, AUCTION and CSPR_MARKET signing-request actions. When true,
   `amount`, `decimalAmount` and `formattedDecimalAmount` are `'N/A'` and `fiatAmount` is `''`:
-  show no amount for the action.
+  show no amount for the action. An auction entry point that moves no CSPR (`activate_bid`,
+  `change_bid_public_key`, `add_reservations`, `cancel_reservations`) has a known amount of `'0'`
+  and no fiat value.
 - `getCasperSdkChainName(network)`: the SDK chain name of a `CasperNetwork`; throws on an
   unknown one.
 
 ### Changed
 
 - A CEP-18 or CSPR.market call with no `amount` (or a CSPR.market `amount` that is not an
-  unsigned integer), and the auction entry points that take none (`activate_bid`,
-  `change_bid_public_key`, `add_reservations`, `cancel_reservations`), no longer show `'0'`.
+  unsigned integer) no longer shows `'0'`.
 - The CSPR, CEP-18, NFT and auction transaction builders and the DEX build methods throw on a
   `network` that is not a `CasperNetwork` instead of building a mainnet transaction. The
   repositories report it as `CasperTransactionsError` / `DexError`.
@@ -29,6 +30,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A token whose API `decimals` are not an integer in [0, 18] shows its raw balance and no fiat
   value, keeps the API `decimals`, and no longer fails `getTokens`. Sending it stays refused by
   the on-chain decimals check.
+- `useTokenBalances` (and so the swap and wrap hooks) formats a CEP-18 balance as the token's
+  `decimalBalance`, so it matches the token list, including the raw balance for untrusted
+  `decimals`.
 
 ## [Unreleased] — On-chain CEP-18 decimals
 

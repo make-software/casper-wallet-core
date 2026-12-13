@@ -21,12 +21,13 @@ import {
 import { Maybe } from '../../typings';
 import type { ITokenMarketData } from '../repositories';
 
-/** Highest contract-package `decimals` a signing screen applies to a token amount. */
+/** Highest API `decimals` applied when scaling a token amount, for display or signing. */
 export const MAX_CEP18_DECIMALS = 18;
 
 /**
- * The package's `decimals` when they can scale a signed amount: an integer in
- * [0, MAX_CEP18_DECIMALS] not flagged unknown by `hasDecimals`. Otherwise null.
+ * `decimals` when they can scale a token amount or balance: an integer in
+ * [0, MAX_CEP18_DECIMALS] not flagged unknown by `hasDecimals` (unchecked when omitted).
+ * Otherwise null.
  */
 export function getTrustedCep18Decimals(
   contractPackage: Maybe<Pick<IContractPackage, 'decimals' | 'hasDecimals'>>,
