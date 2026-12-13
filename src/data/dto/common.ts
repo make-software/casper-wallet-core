@@ -13,38 +13,19 @@ import {
   CEP_18_ACTION_ENTRY_POINTS,
   CSPR_COIN,
   IAccountInfo,
-  IContractPackage,
   NFT_ACTION_ENTRY_POINTS,
   NftStandard,
   SupportedMarketDataProviders,
 } from '../../domain';
 import { Maybe } from '../../typings';
 import type { ITokenMarketData } from '../repositories';
+import { MAX_CEP18_DECIMALS } from '../../utils/cep18Decimals';
 
-/** Highest API `decimals` applied when scaling a token amount, for display or signing. */
-export const MAX_CEP18_DECIMALS = 18;
-
-/**
- * `decimals` when they can scale a token amount or balance: an integer in
- * [0, MAX_CEP18_DECIMALS] not flagged unknown by `hasDecimals` (unchecked when omitted).
- * Otherwise null.
- */
-export function getTrustedCep18Decimals(
-  contractPackage: Maybe<Pick<IContractPackage, 'decimals' | 'hasDecimals'>>,
-): Maybe<number> {
-  const decimals = contractPackage?.decimals;
-
-  if (
-    contractPackage?.hasDecimals === false ||
-    !Number.isInteger(decimals) ||
-    (decimals as number) < 0 ||
-    (decimals as number) > MAX_CEP18_DECIMALS
-  ) {
-    return null;
-  }
-
-  return decimals as number;
-}
+export {
+  getCep18ScalingDecimals,
+  getTrustedCep18Decimals,
+  MAX_CEP18_DECIMALS,
+} from '../../utils/cep18Decimals';
 
 /** Why `onChainDecimals` refuse an amount scaled with `apiDecimals`; `null` when they agree and lie in [0, MAX_CEP18_DECIMALS]. */
 export function getCep18DecimalsRefusal(
