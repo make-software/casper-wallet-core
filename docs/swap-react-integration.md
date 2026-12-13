@@ -492,11 +492,13 @@ A flow that fails or is cancelled leaves `step` at `'confirm'` with the error in
 released when the flow settles, not when the surface asks. You do not need `resetForm` to retry,
 and calling it would clear the error message the user is reading.
 
-**The exception is a flow cancelled after a leg was broadcast.** The reducer folds `*:sent` then
-`cancelled` into the same `'confirm'` step with the leg `'idle'`, but keeps its hash:
-`transactionHash` (swap) or `transactionState.approval.transactionHash` is non-null. That
-transaction is on chain or on its way, and Confirm would submit a second one against the same
-balance — do not offer it while either hash is set.
+The hook does not expose the flow handle, so the only cancellation it sees is a declined
+signature, which lands before the leg is sent: retrying is safe. **The exception is a host that
+calls `handle.cancel()` itself** (it drives the runner directly). A `swapHash` on that flow's
+`cancelled` result is a swap that is on chain or on its way, and Confirm would submit a second one
+against the same balance — do not offer it. Decide this from the result, not from the hook's
+hashes: `transactionState.approval.transactionHash` stays set once the approval confirmed, and a
+leg keeps the hash of an earlier failed attempt.
 
 `resetForm` clears the hook's local state, and **refuses to do anything while a flow is still
 live**. That is deliberate: wiring it to a modal's close handler would otherwise let a second
@@ -570,11 +572,11 @@ function WrapPage() {
   as the flow's `'wrap:confirmed'` event arrives, not on modal close. A cancelled signature
   resets `status` back to `'idle'` (the `'confirm'` step); a submission or on-chain failure sets
   `status` to `'error'` with a message in `error`. Either way pressing Confirm again starts a new
-  flow, the same as swap — there is no reset to call — except after a cancel that landed once the
-  wrap was broadcast: `status` is `'idle'` but `transactionHash` is set, and Confirm would submit
-  a second wrap. `ledgerEvent` carries device prompts and
-  should be rendered here exactly as on the swap side; without it the modal sits at signing with
-  nothing explaining the wait. As with swap, closing the modal unsubscribes but never cancels a
+  flow, the same as swap — there is no reset to call. A host that calls `handle.cancel()` itself
+  checks `wrapHash` on that flow's `cancelled` result before offering Confirm again, not
+  `transactionHash`, which also keeps the hash of an earlier failed attempt. `ledgerEvent` carries
+  device prompts and should be rendered here exactly as on the swap side; without it the modal
+  sits at signing with nothing explaining the wait. As with swap, closing the modal unsubscribes but never cancels a
   submitted wrap — see "The flow handle and cancellation semantics" in step 3.
 
 For swap (approval-then-swap, with slippage/deadline as consumer-owned parameters — see

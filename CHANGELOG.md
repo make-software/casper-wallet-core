@@ -27,8 +27,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Swap and wrap flows: `cancel()` during submission no longer drops a transaction that was
   broadcast. The flow emits `approval:sent` / `swap:sent` / `wrap:sent` with the hash, then
   `cancelled`, and the `cancelled` result carries `approvalHash` / `swapHash` / `wrapHash`.
-  A `cancelled` result with a hash means the transaction is on its way: do not offer to resubmit
-  it.
+  A `swapHash` or `wrapHash` on a `cancelled` result means that transaction is on its way: do not
+  offer to resubmit it. An `approvalHash` alone does not block a retry.
 - Swap flow: `cancel()` while an approval or swap transaction is being built now stops the flow
   before anything is signed or sent, as the wrap flow already did.
 
