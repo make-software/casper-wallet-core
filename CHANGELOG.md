@@ -16,30 +16,44 @@ usual `CasperTransactionsError` or `DexError`; show your network error for those
 
 - `ITxSignatureRequest.accountAuthority`: why code in the request runs with the signer's
   authority. `'customPayment'`, `'callerEntryPoint'` (the called entry point is `Caller`, or
-  `Session` in 1.x), or `'unverifiedEntryPoint'` (its type could not be read). The action card is
-  unchanged. Show a warning for any entry.
+  `Session` in 1.x), `'unverifiedEntryPoint'` (its type could not be read, or is not one the
+  wallet knows), or `'upgradableTarget'` (the package's owner can still change what the call runs:
+  no version pinned, or a version that could resolve to another key, unless the package is
+  locked). Session WASM is not listed; it always runs with the account's authority. The action
+  card is unchanged. Show a warning for any entry.
 - `ITxSignatureRequestWasmAction.spendingLimit`: the most CSPR session WASM may spend from the
   main purse. `null` under custom payment.
 - `TransferEntryPointError` (`sendTokenTransfer`, `sendNftTransfer`) and `ApprovalEntryPointError`
   (`buildApprovalTransaction`, `buildRevokeApprovalTransaction`), each with `reason`, raised
   before signing.
+- `TxSignatureRequestRepository` takes an optional trailing `ILogger`; `setupSigningRepositories`
+  passes its `log`. Entry point reads that fail for a reason other than the network are reported
+  through it.
 
 ### Changed
 
 - A CEP-95 transfer's fallback Deploy calls `transfer_from`, like the TransactionV1.
 - CEP-18 and NFT sends and DEX approvals and revokes check the token package before building and
   pin the version they checked: version and protocol major in the TransactionV1, version in the
-  fallback Deploy. A package upgraded in between cannot swap in other code. CEP-18 transfers are
+  fallback Deploy. A package upgraded in between cannot swap in other code. A Deploy carries no
+  protocol major, so when the owner could still redirect its version (another major holds the same
+  version number, or it is not the network's current major) the send leaves out the fallback
+  Deploy, and an old Ledger app gets `TransactionForOldAppVersion`; on a 1.x network the send,
+  and a DEX approval built as a Deploy, fails with `unverifiedEntryPoint`.
+- Only `Called`, `Factory` and `Contract` entry points pass the check; any other type is
+  `unverifiedEntryPoint`. CEP-18 transfers are
   now built by core, not by `casper-js-sdk`'s `makeCep18Transfer*`; without a pinned version the
   output is the same.
 - The entry point check also reads packages stored as addressable entities (`package-…` and
-  `entity-contract-…`), so sends keep working if a network enables them. A contract name target
-  on such a network still reports `unverifiedEntryPoint` on the signing request.
+  `entity-contract-…`), so sends keep working if a network enables them. A contract name or
+  package name target on such a network still reports `unverifiedEntryPoint` on the signing
+  request.
 - The entry point check reads each contract version's record once per repository instance and
   network, then from memory; the package is still read on every send and signing request.
-- A call pinned to the package's latest version keeps its CEP-18, NFT or DEX card on the signing
-  request (`targetIsLatestPackageVersion`, read from the node). A pinned older version, or one
-  that cannot be read, still shows as an unknown contract call.
+- A call pinned to the package's latest version keeps its CEP-18 or NFT card on the signing
+  request (`targetIsLatestPackageVersion`, read from the node); a DEX approval is a CEP-18 call. A
+  pinned older version, one that cannot be read, or a version-only pin the owner could redirect
+  still shows as an unknown contract call.
 
 ## [Unreleased] — Payment display: pricing modes and custom payment
 
