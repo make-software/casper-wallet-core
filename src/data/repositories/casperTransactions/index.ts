@@ -21,14 +21,18 @@ import {
   EntryPointAuthorityReason,
   ILogger,
   LedgerError,
+  TransferDecimalsError,
   TransferEntryPointError,
 } from '../../../domain';
 import { getBlockchainAmount } from '../../../utils/common';
+import { getCep18DecimalsRefusal } from '../../dto/common';
 import { isTransactionSignedBy } from '../../../utils/transactions';
 import { createCasperRpcClient } from '../../../utils/casperSdk/rpcClient';
 import {
+  createCep18DecimalsCaches,
   createContractEntryPointCaches,
   getEntryPointAuthorityReason,
+  readCep18Decimals,
   resolvePackageEntryPoint,
 } from '../../../utils/casperSdk/entry-point-type';
 import {
@@ -47,6 +51,7 @@ export class CasperTransactionsRepository implements ICasperTransactionsReposito
   ) {}
 
   private _entryPointCache = createContractEntryPointCaches();
+  private _decimalsCache = createCep18DecimalsCaches();
 
   async getNetworkApiVersion(network: CasperNetwork): Promise<string> {
     try {
@@ -108,6 +113,10 @@ export class CasperTransactionsRepository implements ICasperTransactionsReposito
             casperNetworkApiVersion,
           );
 
+      const decimals = token.isNative
+        ? CSPR_COIN.decimals
+        : await this._readTransferDecimals(token, network, pinned);
+
       const built = token.isNative
         ? buildCsprTransferTransactions(
             {
@@ -126,7 +135,7 @@ export class CasperTransactionsRepository implements ICasperTransactionsReposito
               contractPackageHash: token.contractPackageHash,
               senderPublicKeyHex: signer.publicKeyHex,
               recipientPublicKeyHex: toPublicKeyHex,
-              transferAmountMotes: getBlockchainAmount(amount, token.decimals),
+              transferAmountMotes: getBlockchainAmount(amount, decimals),
               paymentAmountMotes: getBlockchainAmount(paymentAmount, CSPR_COIN.decimals),
               timestamp,
               ...pinned,
@@ -357,6 +366,39 @@ export class CasperTransactionsRepository implements ICasperTransactionsReposito
       protocolVersionMajor: resolved.protocolVersionMajor,
       versionOnlyPinIsBound: resolved.versionOnlyPinIsBound,
     };
+  }
+
+  private async _readTransferDecimals(
+    token: ISendTokenTransferParams['token'],
+    network: CasperNetwork,
+    pinned: Partial<{ contractVersion: number; protocolVersionMajor: number }>,
+  ): Promise<number> {
+    const { contractVersion, protocolVersionMajor } = pinned;
+    const onChain = await readCep18Decimals(
+      token.contractPackageHash,
+      contractVersion !== undefined && protocolVersionMajor !== undefined
+        ? { contractVersion, protocolVersionMajor }
+        : null,
+      this._createRpcClient(network),
+      this._decimalsCache(network),
+      this._log,
+    );
+    const reason = getCep18DecimalsRefusal(token.decimals, onChain);
+
+    if (reason || onChain === null) {
+      const error = new TransferDecimalsError(
+        reason ?? 'unverifiedDecimals',
+        token.decimals,
+        onChain,
+      );
+      this._log?.reportError(
+        error,
+        `sendTokenTransfer refused: ${reason} (package ${token.contractPackageHash}, ${network}, API decimals ${token.decimals}, on-chain decimals ${onChain})`,
+      );
+      throw error;
+    }
+
+    return onChain;
   }
 
   private async _signAndSubmit(

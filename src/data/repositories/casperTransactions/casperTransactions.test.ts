@@ -19,6 +19,7 @@ import {
   IToken,
   LedgerError,
   LedgerEventStatus,
+  TransferDecimalsError,
   TransferEntryPointError,
 } from '../../../domain';
 import { TokenDto } from '../../dto/tokens';
@@ -132,6 +133,7 @@ const RESOLVED_PACKAGE = {
 
 beforeEach(() => {
   jest.spyOn(entryPointTypeModule, 'resolvePackageEntryPoint').mockResolvedValue(RESOLVED_PACKAGE);
+  jest.spyOn(entryPointTypeModule, 'readCep18Decimals').mockResolvedValue(6);
 });
 
 describe('CasperTransactionsRepository rpc plumbing', () => {
@@ -1172,5 +1174,177 @@ describe('transfer entry point guard', () => {
         expect.stringContaining(CONTRACT_PACKAGE_HASH),
       );
     });
+  });
+});
+
+describe('on-chain token decimals', () => {
+  const send = (
+    signer: ICasperSigner,
+    token: IToken = cep18Token,
+    log?: ILogger,
+    network: 'testnet' | 'mainnet' = 'testnet',
+  ) =>
+    new CasperTransactionsRepository(GrpcUrl, {}, log).sendTokenTransfer({
+      token,
+      network,
+      casperNetworkApiVersion: '2.0.0',
+      toPublicKeyHex: recipient,
+      amount: '1.5',
+      paymentAmount: '2.5',
+      signer,
+    });
+
+  beforeEach(() => {
+    mockGetStatus.mockResolvedValue(nodeStatus('2026-01-01T00:00:00.000Z'));
+    mockPutTransaction.mockResolvedValue({ transactionHash: { toHex: () => 'submitted' } });
+  });
+
+  it('scales with the on-chain value, reading the pinned version once', async () => {
+    const reader = jest.spyOn(entryPointTypeModule, 'readCep18Decimals');
+    const buildSpy = jest.spyOn(txBuildersModule, 'buildCep18TransferTransactions');
+    const log = { reportError: jest.fn() } as unknown as ILogger;
+    const { signer } = makeFakeSigner(sender);
+
+    await expect(send(signer, cep18Token, log)).resolves.toBe('submitted');
+
+    expect(reader).toHaveBeenCalledTimes(1);
+    expect(reader).toHaveBeenCalledWith(
+      CONTRACT_PACKAGE_HASH,
+      { contractVersion: 4, protocolVersionMajor: 2 },
+      expect.anything(),
+      expect.anything(),
+      log,
+    );
+    expect(buildSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ transferAmountMotes: '1500000' }),
+      '2.0.0',
+    );
+  });
+
+  it('refuses a mismatch with the API value, reports it and signs nothing', async () => {
+    jest.spyOn(entryPointTypeModule, 'readCep18Decimals').mockResolvedValue(7);
+    const buildSpy = jest.spyOn(txBuildersModule, 'buildCep18TransferTransactions');
+    buildSpy.mockClear();
+    const log = { reportError: jest.fn() } as unknown as ILogger;
+    const { signer } = makeFakeSigner(sender);
+
+    const rejection = send(signer, cep18Token, log);
+
+    await expect(rejection).rejects.toBeInstanceOf(TransferDecimalsError);
+    await expect(rejection).rejects.toMatchObject({
+      reason: 'decimalsMismatch',
+      apiDecimals: 6,
+      onChainDecimals: 7,
+      message: 'errors:token-decimals-mismatch',
+      type: 'sendTokenTransfer',
+    });
+    expect(buildSpy).not.toHaveBeenCalled();
+    expect(signer.getSignedTransaction).not.toHaveBeenCalled();
+    expect(log.reportError).toHaveBeenCalledWith(
+      expect.any(TransferDecimalsError),
+      expect.stringMatching(new RegExp(`${CONTRACT_PACKAGE_HASH}.*testnet.*6.*7`)),
+    );
+  });
+
+  it('refuses an unreadable value, reports it and signs nothing', async () => {
+    jest.spyOn(entryPointTypeModule, 'readCep18Decimals').mockResolvedValue(null);
+    const log = { reportError: jest.fn() } as unknown as ILogger;
+    const { signer } = makeFakeSigner(sender);
+
+    const rejection = send(signer, cep18Token, log);
+
+    await expect(rejection).rejects.toMatchObject({
+      reason: 'unverifiedDecimals',
+      onChainDecimals: null,
+      message: 'errors:unverified-token-decimals',
+    });
+    expect(signer.getSignedTransaction).not.toHaveBeenCalled();
+    expect(mockPutTransaction).not.toHaveBeenCalled();
+    expect(log.reportError).toHaveBeenCalledWith(
+      expect.any(TransferDecimalsError),
+      expect.stringContaining(CONTRACT_PACKAGE_HASH),
+    );
+  });
+
+  it('refuses an on-chain value above the bound even when the API agrees', async () => {
+    jest.spyOn(entryPointTypeModule, 'readCep18Decimals').mockResolvedValue(19);
+    const { signer } = makeFakeSigner(sender);
+
+    await expect(send(signer, { ...cep18Token, decimals: 19 })).rejects.toMatchObject({
+      reason: 'unverifiedDecimals',
+    });
+    expect(signer.getSignedTransaction).not.toHaveBeenCalled();
+    expect(mockPutTransaction).not.toHaveBeenCalled();
+  });
+
+  it('fails with a plain CasperTransactionsError when the node is unreachable', async () => {
+    const unreachable = new Error('failed to send http request, details: fetch failed');
+    jest.spyOn(entryPointTypeModule, 'readCep18Decimals').mockRejectedValue(unreachable);
+    const { signer } = makeFakeSigner(sender);
+
+    const rejection = send(signer);
+
+    await expect(rejection).rejects.not.toBeInstanceOf(TransferDecimalsError);
+    await expect(rejection).rejects.toMatchObject({
+      name: 'CasperTransactionsError',
+      type: 'sendTokenTransfer',
+      message: unreachable.message,
+    });
+    expect(signer.getSignedTransaction).not.toHaveBeenCalled();
+    expect(mockPutTransaction).not.toHaveBeenCalled();
+  });
+
+  it('does not read decimals when the entry point refuses first', async () => {
+    jest
+      .spyOn(entryPointTypeModule, 'resolvePackageEntryPoint')
+      .mockResolvedValue({ ...RESOLVED_PACKAGE, entryPointType: EntryPointType.Caller });
+    const reader = jest.spyOn(entryPointTypeModule, 'readCep18Decimals');
+    reader.mockClear();
+    const { signer } = makeFakeSigner(sender);
+
+    await expect(send(signer)).rejects.toBeInstanceOf(TransferEntryPointError);
+    expect(reader).not.toHaveBeenCalled();
+    expect(signer.getSignedTransaction).not.toHaveBeenCalled();
+  });
+
+  it('does not read decimals for a native CSPR transfer', async () => {
+    const reader = jest.spyOn(entryPointTypeModule, 'readCep18Decimals');
+    reader.mockClear();
+    const buildSpy = jest.spyOn(txBuildersModule, 'buildCsprTransferTransactions');
+    const { signer } = makeFakeSigner(sender);
+
+    await expect(send(signer, { ...CSPR_COIN })).resolves.toBe('submitted');
+
+    expect(reader).not.toHaveBeenCalled();
+    expect(buildSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ transferAmountMotes: '1500000000' }),
+      '2.0.0',
+    );
+  });
+
+  it('reuses one decimals cache per network', async () => {
+    const reader = jest.spyOn(entryPointTypeModule, 'readCep18Decimals');
+    reader.mockClear();
+    const { signer } = makeFakeSigner(sender);
+    const repo = new CasperTransactionsRepository(GrpcUrl);
+    const sendOn = (network: 'testnet' | 'mainnet') =>
+      repo.sendTokenTransfer({
+        token: cep18Token,
+        network,
+        casperNetworkApiVersion: '2.0.0',
+        toPublicKeyHex: recipient,
+        amount: '1.5',
+        paymentAmount: '2.5',
+        signer,
+      });
+
+    await sendOn('testnet');
+    await sendOn('testnet');
+    await sendOn('mainnet');
+
+    const [first, second, third] = reader.mock.calls.map(call => call[3]);
+    expect(first).toBeDefined();
+    expect(second).toBe(first);
+    expect(third).not.toBe(first);
   });
 });
