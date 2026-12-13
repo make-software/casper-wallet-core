@@ -12,8 +12,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `FallbackDeployMismatchError` (`CasperTransactionsError`, type `'signature'`, `field` names
   the first difference). The Ledger service throws it from `getSignedTransaction` when the
-  fallback Deploy does not match the TransactionV1, before the device is asked to sign.
+  fallback Deploy does not match the TransactionV1, before the device is asked to sign. A
+  fallback whose hashes do not match its body fails as `'hash'`; a session or payment setting more
+  than one variant fails as `'target'` or `'payment'`.
 - `getNftTransferEntryPoint(standard)`: `transfer_from` for CEP-95, else `transfer`.
+- `ICasperLedgerServiceOptions.onCallbackError(e)`: receives what a `supportsTransactionV1Cb`
+  threw or rejected with. Signing no longer leaves that rejection unhandled; the signature is
+  returned either way.
 
 ### Changed
 
@@ -29,7 +34,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   on a mismatch), and both compare keys case-insensitively; the app major is read from the
   whole first version segment, so `10.x` apps take the TransactionV1 path; a signature that is
   not 64 bytes (65 with the V byte) fails; `getSignedTransaction` verifies the signed
-  transaction and fails with `SignatureFailed` if it does not verify.
+  transaction and fails with `SignatureFailed` if it does not verify (the event's `error` names
+  the cause).
 
 ## [Unreleased] — Hardening: unknown amounts, unknown networks, digest and date input
 
