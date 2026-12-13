@@ -132,6 +132,17 @@ describe('SwapRepository', () => {
         });
       });
 
+      it('rejects an exact-side amount one base unit off above the float-safe range', async () => {
+        const error = await quoteFor(
+          { amount_in: '1000000000000000001' },
+          '1000000000000000000',
+          SwapQuoteType.ExactIn,
+        ).catch((e: unknown) => e);
+
+        expect(isSwapQuoteMismatchError(error)).toBe(true);
+        expect(error).toMatchObject({ quotedAmount: '1000000000000000001' });
+      });
+
       it.each(['2000000000.0', ''])(
         'rejects an exact-side amount that is not a raw integer string (%p)',
         async amountIn => {
