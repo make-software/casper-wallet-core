@@ -171,6 +171,17 @@ describe('EIP712Repository', () => {
     expect(result.digest).toBe(EXPECTED_DIGEST);
   });
 
+  it('signDigest refuses a digest that is not 32 bytes, keeping the EIP712Error', () => {
+    const key = PrivateKey.fromHex('11'.repeat(32), KeyAlgorithm.SECP256K1);
+    expect(() => repo.signDigest({ privateKey: key, digest: '0x' + 'ab'.repeat(31) })).toThrow(
+      expect.objectContaining({
+        name: 'EIP712Error',
+        type: 'signDigest',
+        errorCode: 'INVALID_PARAMS',
+      }),
+    );
+  });
+
   it('signTypedData computes then signs', () => {
     const key = PrivateKey.fromHex('11'.repeat(32), KeyAlgorithm.SECP256K1);
     const result = repo.signTypedData({ typedData: TYPED_DATA, privateKey: key });
