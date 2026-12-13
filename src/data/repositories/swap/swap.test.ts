@@ -156,6 +156,28 @@ describe('SwapRepository', () => {
         },
       );
 
+      it.each([
+        ['amount_out', '0', SwapQuoteType.ExactIn, '2000000000'],
+        ['amount_out', '', SwapQuoteType.ExactIn, '2000000000'],
+        ['amount_out', '4500000.5', SwapQuoteType.ExactIn, '2000000000'],
+        ['amount_in', '0', SwapQuoteType.ExactOut, '1000000000'],
+        ['amount_in', 'abc', SwapQuoteType.ExactOut, '1000000000'],
+      ] as const)(
+        'rejects a quote whose bound side %s is not a positive raw integer (%p)',
+        async (field, value, typeId, amount) => {
+          const exactField = typeId === SwapQuoteType.ExactIn ? 'amount_in' : 'amount_out';
+          const error = await quoteFor(
+            { [exactField]: amount, [field]: value, type_id: typeId },
+            amount,
+            typeId,
+          ).catch((e: unknown) => e);
+
+          expect(isSwapError(error)).toBe(true);
+          expect(error).toMatchObject({ type: 'getQuote' });
+          expect(isSwapQuoteMismatchError(error)).toBe(false);
+        },
+      );
+
       it('does not report an HTTP failure of the quote request as a mismatch', async () => {
         const http = createMockHttpProvider();
         http.get.mockRejectedValueOnce(

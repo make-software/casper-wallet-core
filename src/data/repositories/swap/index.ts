@@ -29,6 +29,8 @@ const RAW_AMOUNT = /^\d+$/;
 const isSameRawAmount = (a: string, b: string): boolean =>
   RAW_AMOUNT.test(a) && RAW_AMOUNT.test(b) && new Decimal(a).eq(b);
 
+const isPositiveRawAmount = (a: string): boolean => RAW_AMOUNT.test(a) && new Decimal(a).gt(0);
+
 // These requests go straight to the trade API rather than through the Casper Wallet cloud API,
 // so CSPR_API_PROXY_HEADERS do not apply.
 export class SwapRepository implements ISwapRepository {
@@ -56,10 +58,16 @@ export class SwapRepository implements ISwapRepository {
       });
 
       const quote = resp!.data;
-      const quotedAmount = typeId === SwapQuoteType.ExactIn ? quote.amount_in : quote.amount_out;
+      const isExactIn = typeId === SwapQuoteType.ExactIn;
+      const quotedAmount = isExactIn ? quote.amount_in : quote.amount_out;
+      const boundAmount = isExactIn ? quote.amount_out : quote.amount_in;
 
       if (!isSameRawAmount(quotedAmount, amount)) {
         throw new SwapQuoteMismatchError(amount, quotedAmount, typeId);
+      }
+
+      if (!isPositiveRawAmount(boundAmount)) {
+        throw new Error(`Quote bound-side amount ${boundAmount} is not a positive raw integer`);
       }
 
       return new SwapQuoteDto(quote, tokenIn, tokenOut, typeId);

@@ -19,6 +19,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `false`, including when a refresh fails after a good quote. Until now the last good quote
   stayed signable. The last quote may still be displayed; disable the swap action on
   `quotedTrade === null`.
+- `getQuote` rejects with a `SwapError` of type `'getQuote'` when the quote's bound-side amount
+  (`amountOut` for ExactIn, `amountIn` for ExactOut) is not a positive raw integer. Until now
+  such a quote resolved, and the trade built from it carried a zero slippage bound.
 - `useFetchSwapQuote`: a quote whose first fetch failed keeps refreshing on the block schedule.
   Until now it stayed failed until the amount or tokens changed.
 
