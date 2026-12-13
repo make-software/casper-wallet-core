@@ -56,7 +56,38 @@ const collect = async (deps: IWrapFlowDeps, params = startParams()) => {
   return { handle, events, types: events.map(e => e.type), result: await handle.done };
 };
 
+const waitUntil = async (condition: () => boolean) => {
+  for (let i = 0; i < 100 && !condition(); i++) {
+    await new Promise(resolve => setTimeout(resolve, 0));
+  }
+};
+
 describe('createWrapFlowRunner', () => {
+  it.each([true, false])(
+    'reports the wrap as sent with its hash, then cancelled, when cancel lands during the send (awaitSettlement: %p)',
+    async awaitSettlement => {
+      let release: () => void = () => undefined;
+      const sendDexTransaction = jest.fn(
+        () => new Promise<string>(resolve => (release = () => resolve('0xwrap'))),
+      );
+      const deps = makeDeps({ casperTransactionsRepository: { sendDexTransaction } });
+
+      const handle = createWrapFlowRunner(deps).start(startParams({ awaitSettlement }));
+      const events = firstValueFrom(handle.events$.pipe(toArray()));
+
+      await waitUntil(() => sendDexTransaction.mock.calls.length > 0);
+      handle.cancel();
+      release();
+
+      const all = await events;
+
+      expect(all.map(e => e.type)).toEqual(['wrap:signing', 'wrap:sent', 'cancelled']);
+      expect(all).toContainEqual({ type: 'wrap:sent', hash: '0xwrap' });
+      expect(await handle.done).toEqual({ status: 'cancelled', wrapHash: '0xwrap' });
+      expect(deps.transactionStatusRepository.waitForTransaction).not.toHaveBeenCalled();
+    },
+  );
+
   it('builds a wrap from the motes amount', async () => {
     const deps = makeDeps();
     await collect(deps, { direction: 'wrap', rawAmount: '1000000000' });

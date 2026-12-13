@@ -75,13 +75,13 @@ const runWrap = async function* (
     return;
   }
 
+  yield { type: 'wrap:sent', hash };
+
   if (signal.aborted) {
     yield { type: 'cancelled' };
 
     return;
   }
-
-  yield { type: 'wrap:sent', hash };
 
   if (!awaitSettlement) {
     return;
