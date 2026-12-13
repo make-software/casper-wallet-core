@@ -1,7 +1,6 @@
 import { LRUCache } from 'lru-cache';
 import {
   type Contract,
-  type ContractPackage,
   EntityAddr,
   EntityIdentifier,
   EntryPointType,
@@ -71,8 +70,9 @@ export const createContractEntryPointCaches = () => {
  * package version it resolves to (`null` for a contract hash or name target): the pinned one, else
  * the highest enabled. `upgradable` is true when the contract the call runs can change without the
  * transaction changing. `null` when `tx` calls no stored contract or the node's answer lacks a
- * step; `null` never means safe. Throws when the node gives no response, an HTTP error status or a
- * body that is not JSON. Other exceptions give `null` and go to `log`.
+ * step; `null` never means safe. Throws when an RPC call fails without a JSON-RPC answer (no
+ * response, an HTTP error status, a body lost or not JSON). Other exceptions, and JSON-RPC errors
+ * other than an absent key, give `null` and go to `log`.
  */
 export async function resolveTxTargetEntryPoint(
   tx: Transaction,
@@ -159,20 +159,49 @@ export async function resolvePackageEntryPoint(
   }
 }
 
+/** JSON-RPC codes that mean the key or entity is absent, not that the node failed. */
+const ABSENT_CODES = new Set([-32003, -32009, -32020]);
+
+/** Errors an RPC call threw outside a JSON-RPC answer: the response was lost in transit. */
+const transportErrors = new WeakSet<object>();
+
+/** Runs one RPC call; an error it throws that is not an HTTP or JSON-RPC answer is transport. */
+async function rpc<T>(call: () => Promise<T>): Promise<T> {
+  try {
+    return await call();
+  } catch (e) {
+    if (e instanceof Error && !HttpError.isHttpError(e)) {
+      transportErrors.add(e);
+    }
+
+    throw e;
+  }
+}
+
 /** A JSON-RPC error carries its negative code in `statusCode`; an HTTP status is positive. */
 function nullUnlessUnreachable(e: unknown, log?: ILogger): null {
-  const unreachable = HttpError.isHttpError(e)
-    ? e.statusCode > 0
-    : e instanceof SyntaxError ||
-      (e instanceof Error && e.message.startsWith(ErrProcessHttpRequest.message));
+  if (HttpError.isHttpError(e)) {
+    if (e.statusCode > 0) {
+      throw e;
+    }
+
+    if (!ABSENT_CODES.has(e.statusCode)) {
+      log?.reportError(e, `Entry point type could not be read: JSON-RPC error ${e.statusCode}`);
+    }
+
+    return null;
+  }
+
+  const unreachable =
+    e instanceof SyntaxError ||
+    (e instanceof Error &&
+      (transportErrors.has(e) || e.message.startsWith(ErrProcessHttpRequest.message)));
 
   if (unreachable) {
     throw e;
   }
 
-  if (!HttpError.isHttpError(e)) {
-    log?.reportError(e, 'Entry point type could not be read');
-  }
+  log?.reportError(e, 'Entry point type could not be read');
 
   return null;
 }
@@ -186,7 +215,7 @@ const majorOf = (version: string): number | null => {
 /** `null` when the node's status is unavailable or announces an upgrade to a higher major. */
 async function readCurrentMajor(rpcClient: RpcClient, log?: ILogger): Promise<number | null> {
   try {
-    const status = await rpcClient.getStatus();
+    const status = await rpc(() => rpcClient.getStatus());
     const current = majorOf(status.protocolVersion);
     const next = status.nextUpgrade ? majorOf(status.nextUpgrade.protocolVersion) : current;
 
@@ -256,22 +285,41 @@ async function queryOrNull(
   log?: ILogger,
 ): Promise<QueryGlobalStateResult | null> {
   try {
-    return await rpcClient.queryLatestGlobalState(key, path);
+    return await rpc(() => rpcClient.queryLatestGlobalState(key, path));
   } catch (e) {
     return nullUnlessUnreachable(e, log);
   }
 }
 
-const fromContractPackage = (contractPackage: ContractPackage): IPackage => ({
-  versions: contractPackage.versions.map(v => ({
-    contractVersion: v.contractVersion,
-    protocolVersionMajor: v.protocolVersionMajor,
-    addrHex: v.contractHash.hash.toHex(),
-    isEntity: false,
-  })),
-  disabled: contractPackage.disabledVersions,
-  locked: contractPackage.lockStatus === 'Locked',
-});
+/**
+ * `[major, version]` from either JSON form of a disabled version. casper-js-sdk 5.3.1 reverses the
+ * object form, so the pairs are read from the raw JSON.
+ */
+const disabledPair = (v: any): number[] =>
+  Array.isArray(v) ? v : [v.protocol_version_major, v.contract_version];
+
+const fromContractPackage = (result: QueryGlobalStateResult | null): IPackage | null => {
+  const contractPackage = result?.storedValue.contractPackage;
+
+  if (!contractPackage) {
+    return null;
+  }
+
+  const rawDisabled = result.rawJSON?.stored_value?.ContractPackage?.disabled_versions;
+
+  return {
+    versions: contractPackage.versions.map(v => ({
+      contractVersion: v.contractVersion,
+      protocolVersionMajor: v.protocolVersionMajor,
+      addrHex: v.contractHash.hash.toHex(),
+      isEntity: false,
+    })),
+    disabled: Array.isArray(rawDisabled)
+      ? rawDisabled.map(disabledPair)
+      : contractPackage.disabledVersions,
+    locked: contractPackage.lockStatus === 'Locked',
+  };
+};
 
 /** casper-js-sdk 5.3.1 does not parse a `SmartContract` stored value, so it is read from the JSON. */
 const fromSmartContractJson = (json: any): IPackage => ({
@@ -293,11 +341,10 @@ async function readPackage(
   rpcClient: RpcClient,
   log?: ILogger,
 ): Promise<IPackage | null> {
-  const legacy = (await queryOrNull(rpcClient, `hash-${hashHex}`, [], log))?.storedValue
-    .contractPackage;
+  const legacy = fromContractPackage(await queryOrNull(rpcClient, `hash-${hashHex}`, [], log));
 
   if (legacy) {
-    return fromContractPackage(legacy);
+    return legacy;
   }
 
   const json = (await queryOrNull(rpcClient, `package-${hashHex}`, [], log))?.rawJSON?.stored_value
@@ -333,15 +380,15 @@ async function readEntryPoints(
       .contract;
     entryPoints = contract ? entryPointsOf(contract) : null;
   } else {
-    const entity = await rpcClient
-      .getLatestEntity(
+    const entity = await rpc(() =>
+      rpcClient.getLatestEntity(
         new EntityIdentifier(
           undefined,
           undefined,
           EntityAddr.fromPrefixedString(`entity-contract-${addrHex}`),
         ),
-      )
-      .catch(e => nullUnlessUnreachable(e, log));
+      ),
+    ).catch(e => nullUnlessUnreachable(e, log));
     const list = entity?.entity?.addressableEntity?.entryPoints;
     entryPoints = list
       ? new Map(
@@ -368,10 +415,9 @@ async function readTarget(
   const id = tx.target.stored!.id;
   const account =
     tx.initiatorAddr.publicKey?.accountHash().toHex() ?? tx.initiatorAddr.accountHash?.toHex();
-  const named = async (name: string) =>
-    account
-      ? (await queryOrNull(rpcClient, `account-hash-${account}`, [name], log))?.storedValue
-      : null;
+  const namedResult = async (name: string) =>
+    account ? queryOrNull(rpcClient, `account-hash-${account}`, [name], log) : null;
+  const named = async (name: string) => (await namedResult(name))?.storedValue;
   const notUpgradable = async () => false;
 
   if (id.byHash) {
@@ -415,8 +461,7 @@ async function readTarget(
     contractPackage = await readPackage(id.byPackageHash.addr.toHex(), rpcClient, log);
     pinned = id.byPackageHash;
   } else if (id.byPackageName) {
-    const legacy = (await named(id.byPackageName.name))?.contractPackage;
-    contractPackage = legacy ? fromContractPackage(legacy) : null;
+    contractPackage = fromContractPackage(await namedResult(id.byPackageName.name));
     pinned = id.byPackageName;
   }
 

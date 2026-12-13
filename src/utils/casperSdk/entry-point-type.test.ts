@@ -1023,16 +1023,58 @@ describe('resolveTxTargetEntryPoint: upgradable', () => {
   });
 
   it.each([
-    ['a package without a version', call(b => b.byPackageHash(PACKAGE)), unique],
-    ['a version that collides across majors', call(b => b.byPackageHash(PACKAGE, 3)), colliding],
+    ['a package without a version', call(b => b.byPackageHash(PACKAGE)), unique, undefined],
+    [
+      'a version that collides across majors',
+      call(b => b.byPackageHash(PACKAGE, 3)),
+      colliding,
+      undefined,
+    ],
+    [
+      'a package with a major but no version',
+      call(b => b.byPackageHash(PACKAGE, undefined, 2)),
+      unique,
+      undefined,
+    ],
+    [
+      'a version-only pin when the status answers with a JSON-RPC error',
+      call(b => b.byPackageHash(PACKAGE, 2)),
+      unique,
+      { status: { error: new HttpError(-32000, new Error('x')) } },
+    ],
     [
       'a package name without a version',
       call(b => b.byPackageName('my_pkg')),
       { ...unique, [at(SENDER_ACCOUNT, ['my_pkg'])]: unique[PKG] },
+      undefined,
     ],
-  ])('is true for %s', async (_, tx, st) => {
-    await expect(upgradable(tx, st)).resolves.toBe(true);
+  ] as Array<[string, Transaction, Record<string, unknown>, Parameters<typeof fakeNode>[1]]>)(
+    'is true for %s',
+    async (_, tx, st, opts) => {
+      await expect(upgradable(tx, st, opts)).resolves.toBe(true);
+    },
+  );
+
+  it('is false for a locked package with a major but no version', async () => {
+    await expect(
+      upgradable(
+        call(b => b.byPackageHash(PACKAGE, undefined, 2)),
+        state([[1, C1]], [], { locked: true }),
+      ),
+    ).resolves.toBe(false);
   });
+
+  it.each(UNREACHABLE)(
+    'rejects a version-only pin when the status read gives %s',
+    async (_, error) => {
+      await expect(
+        resolveTxTargetEntryPoint(
+          call(b => b.byPackageHash(PACKAGE, 2)),
+          fakeNode(unique, { status: { error } }).client,
+        ),
+      ).rejects.toBe(error);
+    },
+  );
 });
 
 describe('error classification', () => {
@@ -1057,22 +1099,91 @@ describe('error classification', () => {
   });
 
   it('reports an unexpected exception and gives null', async () => {
-    const boom = new TypeError('schema mismatch');
-    const node = fakeNode(state([[1, C1]]), { failFirst: boom });
+    const node = fakeNode({ [at(`package-${PACKAGE}`)]: { SmartContract: { versions: null } } });
     const log = { reportError: jest.fn() } as unknown as ILogger;
 
     await expect(resolve(node, log)).resolves.toBeNull();
     expect(log.reportError).toHaveBeenCalledTimes(1);
-    expect(log.reportError).toHaveBeenCalledWith(boom, expect.any(String));
+    expect(log.reportError).toHaveBeenCalledWith(expect.any(TypeError), expect.any(String));
   });
 
-  it('does not report a JSON-RPC error', async () => {
+  it('does not report a JSON-RPC error that means the key is absent', async () => {
     const log = { reportError: jest.fn() } as unknown as ILogger;
 
     await expect(
       resolvePackageEntryPoint(PACKAGE, 'transfer', fakeNode({}).client, undefined, log),
     ).resolves.toBeNull();
     expect(log.reportError).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['NodeRequestFailed', -32018],
+    ['QueryFailedToExecute', -32004],
+    ['FunctionIsDisabled', -32019],
+  ])('reports a %s JSON-RPC error and gives null', async (_, code) => {
+    const error = new HttpError(code, new Error('node failure'));
+    const log = { reportError: jest.fn() } as unknown as ILogger;
+
+    await expect(resolve(fakeNode({}, { failFirst: error }), log)).resolves.toBeNull();
+    expect(log.reportError).toHaveBeenCalledWith(error, expect.stringContaining(String(code)));
+  });
+
+  it.each([
+    ['a dropped body read', new TypeError('terminated')],
+    ['an aborted body read', Object.assign(new Error('aborted'), { name: 'AbortError' })],
+  ])('rejects both resolvers when the node gives %s', async (_, error) => {
+    await expect(resolve(fakeNode(state([[1, C1]]), { failFirst: error }))).rejects.toBe(error);
+    await expect(
+      resolveTxTargetEntryPoint(
+        call(b => b.byPackageHash(PACKAGE)),
+        fakeNode(state([[1, C1]]), { failFirst: error }).client,
+      ),
+    ).rejects.toBe(error);
+  });
+
+  it('rejects when the status read gives a dropped body read', async () => {
+    const error = new TypeError('terminated');
+
+    await expect(resolve(fakeNode(state([[1, C1]]), { status: { error } }))).rejects.toBe(error);
+  });
+});
+
+describe('disabled versions in the object form', () => {
+  const objectForm = (disabled: Array<[number, number]>) => {
+    const pkg = contractPackage([
+      [1, C1],
+      [3, C2],
+    ]);
+    (pkg.ContractPackage as any).disabled_versions = disabled.map(([major, version]) => ({
+      protocol_version_major: major,
+      contract_version: version,
+    }));
+    return pkg;
+  };
+
+  it('skips a disabled latest version', async () => {
+    const node = fakeNode({ ...TWO_VERSIONS, [at(`hash-${PACKAGE}`)]: objectForm([[2, 3]]) });
+
+    await expect(resolvePackageEntryPoint(PACKAGE, 'transfer', node.client)).resolves.toEqual({
+      entryPointType: EntryPointType.Called,
+      contractVersion: 1,
+      protocolVersionMajor: 2,
+      versionOnlyPinIsBound: true,
+    });
+  });
+
+  it('skips a disabled latest version of a package called by name', async () => {
+    const node = fakeNode({
+      ...TWO_VERSIONS,
+      [at(SENDER_ACCOUNT, ['my_pkg'])]: objectForm([[2, 3]]),
+    });
+
+    await expect(
+      getTxTargetEntryPointType(
+        call(b => b.byPackageName('my_pkg')),
+        node.client,
+      ),
+    ).resolves.toBe(EntryPointType.Called);
   });
 });
 
