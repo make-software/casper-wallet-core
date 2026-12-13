@@ -11,6 +11,7 @@ import * as entryPointTypeModule from '../../../utils/casperSdk/entry-point-type
 import { DexContractRepository } from './index';
 import {
   CasperSdkNetworkName,
+  CSPR_COIN,
   DEX_PAYMENT_AMOUNT,
   DEX_TRANSACTION_TTL_MS,
   DexError,
@@ -425,6 +426,35 @@ describe('DexContractRepository builders', () => {
         await expect(rejection).rejects.toMatchObject({ type: 'buildSwapTransaction' });
         expect(blockTime).not.toHaveBeenCalled();
       });
+
+      it.each([
+        ['input', 10],
+        ['output', 8],
+      ] as const)(
+        'refuses a CSPR %s whose decimals are not CSPR_COIN.decimals, and builds nothing',
+        async (side, decimals) => {
+          const { repo, blockTime } = makeCheckedRepo();
+          const native = makeToken({ ...NATIVE, decimals });
+
+          const rejection = repo.buildSwapTransaction(
+            swapParams({
+              firstToken: asFirst(side === 'input' ? native : TOKEN_A),
+              secondToken: asSecond(side === 'input' ? TOKEN_B : native),
+              quoteType: SwapQuoteType.ExactIn,
+            }),
+          );
+
+          await expect(rejection).rejects.toBeInstanceOf(SwapDecimalsError);
+          await expect(rejection).rejects.toMatchObject({
+            reason: 'decimalsMismatch',
+            type: 'buildSwapTransaction',
+            contractPackageHash: NATIVE.packageHash,
+            apiDecimals: decimals,
+            onChainDecimals: CSPR_COIN.decimals,
+          });
+          expect(blockTime).not.toHaveBeenCalled();
+        },
+      );
     });
 
     it.each([

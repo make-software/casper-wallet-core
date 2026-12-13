@@ -25,7 +25,7 @@ export interface IDexContractRepository {
   buildApprovalTransaction(params: IBuildApprovalParams): Promise<IBuiltDexTransaction>;
   /**
    * Sets the trade contract's allowance for this token back to zero. Refused like
-   * {@link buildApprovalTransaction}.
+   * {@link buildApprovalTransaction} on the entry point; its decimals are never checked.
    *
    * A swap approves a bounded amount and the unspent remainder stays granted afterwards, to a
    * contract package whose owner can upgrade the implementation behind it. Nothing revokes
@@ -33,7 +33,10 @@ export interface IDexContractRepository {
    * still-sufficient allowance on the next swap. Read the standing amount with {@link getAllowance}.
    */
   buildRevokeApprovalTransaction(params: IBuildRevokeApprovalParams): Promise<IBuiltDexTransaction>;
-  /** Throws `SwapDecimalsError` when a token's API decimals differ from the on-chain value or it cannot be read. */
+  /**
+   * Throws `SwapDecimalsError` when a token's API decimals differ from the on-chain value or it
+   * cannot be read, or when a CSPR leg's decimals are not `CSPR_COIN.decimals`.
+   */
   buildSwapTransaction(params: IBuildSwapParams): Promise<IBuiltDexTransaction>;
   buildWrapTransaction(params: IBuildWrapParams): Promise<IBuiltDexTransaction>;
   buildUnwrapTransaction(params: IBuildUnwrapParams): Promise<IBuiltDexTransaction>;

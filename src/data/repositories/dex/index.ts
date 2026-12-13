@@ -2,6 +2,7 @@ import {
   ApprovalEntryPointError,
   CasperNetwork,
   CasperSdkNetworkName,
+  CSPR_COIN,
   CSPR_NATIVE_TOKEN_ID,
   DEX_PAYMENT_AMOUNT,
   DexError,
@@ -156,7 +157,15 @@ export class DexContractRepository implements IDexContractRepository {
   async buildRevokeApprovalTransaction(
     params: IBuildRevokeApprovalParams,
   ): Promise<IBuiltDexTransaction> {
-    return this.buildApprovalTransaction({ ...params, amount: '0' });
+    const { network, publicKey, contractPackageHash, useTransactionV1 } = params;
+
+    return this.buildApprovalTransaction({
+      network,
+      publicKey,
+      contractPackageHash,
+      useTransactionV1,
+      amount: '0',
+    });
   }
 
   /** Direct contract-package call, no WASM proxy. Returns an unsigned transaction or deploy. */
@@ -226,15 +235,18 @@ export class DexContractRepository implements IDexContractRepository {
     apiDecimals: number,
     network: CasperNetwork,
     type: 'buildApprovalTransaction' | 'buildSwapTransaction',
+    isNative = false,
   ): Promise<void> {
     const packageHex = contractPackageHash.replace('hash-', '');
-    const onChainDecimals = await readCep18Decimals(
-      packageHex,
-      null,
-      this._getClient(network),
-      this._decimalsCache(network),
-      this._log,
-    );
+    const onChainDecimals = isNative
+      ? CSPR_COIN.decimals
+      : await readCep18Decimals(
+          packageHex,
+          null,
+          this._getClient(network),
+          this._decimalsCache(network),
+          this._log,
+        );
     const reason = getCep18DecimalsRefusal(apiDecimals, onChainDecimals);
 
     if (reason) {
@@ -357,14 +369,13 @@ export class DexContractRepository implements IDexContractRepository {
       }
 
       for (const token of [firstToken, secondToken]) {
-        if (token.id !== CSPR_NATIVE_TOKEN_ID) {
-          await this._assertOnChainDecimals(
-            token.packageHash,
-            token.decimals,
-            network,
-            'buildSwapTransaction',
-          );
-        }
+        await this._assertOnChainDecimals(
+          token.packageHash,
+          token.decimals,
+          network,
+          'buildSwapTransaction',
+          token.id === CSPR_NATIVE_TOKEN_ID,
+        );
       }
 
       // Block time, not device time: the contract compares the deadline against the chain's

@@ -3,6 +3,7 @@ import { EntryPointType } from 'casper-js-sdk';
 import {
   ApprovalEntryPointError,
   DexError,
+  IBuildApprovalParams,
   ILogger,
   SwapDecimalsError,
   TradeContractPackageHash,
@@ -374,6 +375,16 @@ describe('DexContractRepository', () => {
         useTransactionV1: true,
       });
 
+      expect(read).not.toHaveBeenCalled();
+    });
+
+    it('does not read for a revoke given the approval params, decimals included', async () => {
+      const { repo, read } = setup(6);
+      const approval: IBuildApprovalParams = approvalParams({ decimals: 9 });
+
+      await expect(repo.buildRevokeApprovalTransaction(approval)).resolves.toMatchObject({
+        kind: 'approve',
+      });
       expect(read).not.toHaveBeenCalled();
     });
 
