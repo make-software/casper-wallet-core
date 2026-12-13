@@ -28,6 +28,7 @@ import { getBlockchainAmount } from '../../../utils/common';
 import { getCep18DecimalsRefusal } from '../../dto/common';
 import { isTransactionSignedBy } from '../../../utils/transactions';
 import { createCasperRpcClient } from '../../../utils/casperSdk/rpcClient';
+import { getCasperSdkChainName } from '../../../utils/casperSdk/network';
 import {
   createCep18DecimalsCaches,
   createContractEntryPointCaches,
@@ -61,6 +62,10 @@ export class CasperTransactionsRepository implements ICasperTransactionsReposito
     } catch (e) {
       this._processError(e, 'getNetworkApiVersion');
     }
+  }
+
+  private _assertKnownNetwork(network: CasperNetwork): void {
+    getCasperSdkChainName(network);
   }
 
   protected _createRpcClient(network: CasperNetwork): RpcClient {
@@ -102,6 +107,7 @@ export class CasperTransactionsRepository implements ICasperTransactionsReposito
         memo,
         signer,
       } = params;
+      this._assertKnownNetwork(network);
       const timestamp = await this.getDateForTransaction(network);
       const { versionOnlyPinIsBound = true, ...pinned } = token.isNative
         ? {}
@@ -153,6 +159,7 @@ export class CasperTransactionsRepository implements ICasperTransactionsReposito
     try {
       const { nft, network, casperNetworkApiVersion, toPublicKeyHex, paymentAmount, signer } =
         params;
+      this._assertKnownNetwork(network);
       const timestamp = await this.getDateForTransaction(network);
 
       const { versionOnlyPinIsBound, ...pinned } = await this._resolveTransferVersion(
@@ -197,6 +204,7 @@ export class CasperTransactionsRepository implements ICasperTransactionsReposito
         newValidatorPublicKeyHex,
         signer,
       } = params;
+      this._assertKnownNetwork(network);
       const timestamp = await this.getDateForTransaction(network);
 
       const built = buildAuctionManagerTransactions(

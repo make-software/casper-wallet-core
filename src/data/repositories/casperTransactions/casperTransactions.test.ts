@@ -542,23 +542,70 @@ describe('composed sends', () => {
     jest.useRealTimers();
   });
 
-  it('refuses a native send on an unknown network and signs nothing', async () => {
+  it.each([
+    [
+      'a native token transfer',
+      (repo: CasperTransactionsRepository, signer: ICasperSigner, network: CasperNetwork) =>
+        repo.sendTokenTransfer({
+          token: { ...CSPR_COIN },
+          network,
+          casperNetworkApiVersion: '2.0.0',
+          toPublicKeyHex: recipient,
+          amount: '2.5',
+          paymentAmount: '0.1',
+          signer,
+        }),
+    ],
+    [
+      'a CEP-18 token transfer',
+      (repo: CasperTransactionsRepository, signer: ICasperSigner, network: CasperNetwork) =>
+        repo.sendTokenTransfer({
+          token: cep18Token,
+          network,
+          casperNetworkApiVersion: '2.0.0',
+          toPublicKeyHex: recipient,
+          amount: '2.5',
+          paymentAmount: '3',
+          signer,
+        }),
+    ],
+    [
+      'an NFT transfer',
+      (repo: CasperTransactionsRepository, signer: ICasperSigner, network: CasperNetwork) =>
+        repo.sendNftTransfer({
+          nft: nftFixture('uint'),
+          network,
+          casperNetworkApiVersion: '2.0.0',
+          toPublicKeyHex: recipient,
+          paymentAmount: '15',
+          signer,
+        }),
+    ],
+    [
+      'a delegation',
+      (repo: CasperTransactionsRepository, signer: ICasperSigner, network: CasperNetwork) =>
+        repo.sendDelegation({
+          network,
+          casperNetworkApiVersion: '2.0.0',
+          entryPoint: 'DELEGATE' as AuctionManagerEntryPointType,
+          stake: '500',
+          paymentAmount: '2.5',
+          validatorPublicKeyHex: recipient,
+          signer,
+        }),
+    ],
+  ])('refuses %s on an unknown network before reading the node', async (_, send) => {
     const { signer } = makeFakeSigner(sender);
 
-    const rejection = new CasperTransactionsRepository(GrpcUrl).sendTokenTransfer({
-      token: { ...CSPR_COIN },
-      network: 'foo' as CasperNetwork,
-      casperNetworkApiVersion: '2.0.0',
-      toPublicKeyHex: recipient,
-      amount: '2.5',
-      paymentAmount: '0.1',
-      signer,
-    });
-
-    await expect(rejection).rejects.toMatchObject({
+    await expect(
+      send(new CasperTransactionsRepository(GrpcUrl), signer, 'foo' as CasperNetwork),
+    ).rejects.toMatchObject({
       name: 'CasperTransactionsError',
       message: expect.stringContaining('Unknown Casper network "foo"'),
     });
+    expect(mockGetStatus).not.toHaveBeenCalled();
+    expect(entryPointTypeModule.resolvePackageEntryPoint).not.toHaveBeenCalled();
+    expect(entryPointTypeModule.readCep18Decimals).not.toHaveBeenCalled();
     expect(signer.getSignedTransaction).not.toHaveBeenCalled();
     expect(mockPutTransaction).not.toHaveBeenCalled();
   });
