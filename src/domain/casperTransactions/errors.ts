@@ -37,6 +37,29 @@ export class EmptySignatureError extends CasperTransactionsError {
   }
 }
 
+export type FallbackDeployMismatchField =
+  | 'kind'
+  | 'hash'
+  | 'initiator'
+  | 'chainName'
+  | 'timestamp'
+  | 'ttl'
+  | 'gasPrice'
+  | 'payment'
+  | 'target'
+  | 'entryPoint'
+  | 'args';
+
+/**
+ * The legacy Deploy offered to an old Ledger app does not say what the TransactionV1 says;
+ * `field` names the first difference. Raised before the device is asked to sign.
+ */
+export class FallbackDeployMismatchError extends CasperTransactionsError {
+  constructor(readonly field: FallbackDeployMismatchField) {
+    super(new Error('errors:fallback-deploy-mismatch'), 'signature');
+  }
+}
+
 /**
  * The supplied `publicKeyHex` does not belong to the supplied secret key. Raised before signing:
  * the curve is taken from the public key, so a mismatched pair would be caught only by the node,

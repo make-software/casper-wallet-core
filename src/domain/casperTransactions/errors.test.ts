@@ -2,6 +2,7 @@ import {
   AlreadySignedError,
   CasperTransactionsError,
   EmptySignatureError,
+  FallbackDeployMismatchError,
   isCasperTransactionsError,
   KeyPairMismatchError,
   TransferDecimalsError,
@@ -100,4 +101,16 @@ describe('TransferDecimalsError', () => {
       });
     },
   );
+});
+
+describe('FallbackDeployMismatchError', () => {
+  it('is a signature-type CasperTransactionsError naming the field', () => {
+    const error = new FallbackDeployMismatchError('gasPrice');
+
+    expect(error).toBeInstanceOf(CasperTransactionsError);
+    expect(isCasperTransactionsError(error)).toBe(true);
+    expect(error.type).toBe('signature');
+    expect(error.message).toBe('errors:fallback-deploy-mismatch');
+    expect(error.field).toBe('gasPrice');
+  });
 });

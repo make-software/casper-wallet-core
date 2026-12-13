@@ -11,6 +11,7 @@ export const CORE_ERROR_MESSAGE_KEYS = [
   'errors:connection-error',
   'errors:deploy-rpc-error',
   'errors:empty-signature',
+  'errors:fallback-deploy-mismatch',
   'errors:flow-runner-account-mismatch',
   'errors:forbidden',
   'errors:invalid-deploy',
