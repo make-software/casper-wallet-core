@@ -4,6 +4,7 @@ import {
   EmptySignatureError,
   isCasperTransactionsError,
   KeyPairMismatchError,
+  TransferDecimalsError,
   TransferEntryPointError,
 } from './errors';
 
@@ -77,4 +78,26 @@ describe('TransferEntryPointError', () => {
     expect(isCasperTransactionsError(error)).toBe(true);
     expect(error).toMatchObject({ reason, type: 'sendNftTransfer', message });
   });
+});
+
+describe('TransferDecimalsError', () => {
+  it.each([
+    ['decimalsMismatch', 10, 9, 'errors:token-decimals-mismatch'],
+    ['unverifiedDecimals', 9, null, 'errors:unverified-token-decimals'],
+  ] as const)(
+    'carries %s with its message key',
+    (reason, apiDecimals, onChainDecimals, message) => {
+      const error = new TransferDecimalsError(reason, apiDecimals, onChainDecimals);
+
+      expect(error).toBeInstanceOf(CasperTransactionsError);
+      expect(isCasperTransactionsError(error)).toBe(true);
+      expect(error).toMatchObject({
+        reason,
+        apiDecimals,
+        onChainDecimals,
+        type: 'sendTokenTransfer',
+        message,
+      });
+    },
+  );
 });

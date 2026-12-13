@@ -1,4 +1,9 @@
-import { DomainError, EntryPointAuthorityReason, IDomainError } from '../common';
+import {
+  Cep18DecimalsReason,
+  DomainError,
+  EntryPointAuthorityReason,
+  IDomainError,
+} from '../common';
 import { IDexContractRepository } from './repository';
 
 export type DexErrorType = keyof IDexContractRepository;
@@ -28,6 +33,26 @@ export class ApprovalEntryPointError extends DexError {
           : 'errors:unverified-entry-point',
       ),
       'buildApprovalTransaction',
+    );
+  }
+}
+
+/** {@link TransferDecimalsError} for a swap or approval token; an unreachable node throws a plain {@link DexError}. */
+export class SwapDecimalsError extends DexError {
+  constructor(
+    readonly reason: Cep18DecimalsReason,
+    readonly contractPackageHash: string,
+    readonly apiDecimals: number,
+    readonly onChainDecimals: number | null,
+    type: 'buildApprovalTransaction' | 'buildSwapTransaction',
+  ) {
+    super(
+      new Error(
+        reason === 'decimalsMismatch'
+          ? 'errors:token-decimals-mismatch'
+          : 'errors:unverified-token-decimals',
+      ),
+      type,
     );
   }
 }

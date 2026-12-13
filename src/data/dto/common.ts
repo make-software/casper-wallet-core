@@ -8,6 +8,7 @@ import {
 import Decimal from 'decimal.js';
 import {
   AccountKeyType,
+  Cep18DecimalsReason,
   CEP_18_ACTION_ENTRY_POINTS,
   CSPR_COIN,
   IAccountInfo,
@@ -39,6 +40,23 @@ export function getTrustedCep18Decimals(contractPackage: Maybe<IContractPackage>
   }
 
   return decimals as number;
+}
+
+/** Why `onChainDecimals` refuse an amount scaled with `apiDecimals`; `null` when they agree and lie in [0, MAX_CEP18_DECIMALS]. */
+export function getCep18DecimalsRefusal(
+  apiDecimals: number,
+  onChainDecimals: Maybe<number>,
+): Cep18DecimalsReason | null {
+  if (
+    onChainDecimals == null ||
+    !Number.isInteger(onChainDecimals) ||
+    onChainDecimals < 0 ||
+    onChainDecimals > MAX_CEP18_DECIMALS
+  ) {
+    return 'unverifiedDecimals';
+  }
+
+  return onChainDecimals === apiDecimals ? null : 'decimalsMismatch';
 }
 
 export function getCsprFiatAmount(amount: string | number, rate?: string | number) {

@@ -1,4 +1,9 @@
-import { DomainError, EntryPointAuthorityReason, IDomainError } from '../common';
+import {
+  Cep18DecimalsReason,
+  DomainError,
+  EntryPointAuthorityReason,
+  IDomainError,
+} from '../common';
 import type { ICasperTransactionsRepository } from './repository';
 
 export type CasperTransactionsErrorType = keyof ICasperTransactionsRepository | 'signature';
@@ -60,6 +65,27 @@ export class TransferEntryPointError extends CasperTransactionsError {
           : 'errors:unverified-entry-point',
       ),
       type,
+    );
+  }
+}
+
+/**
+ * The token contract's on-chain `decimals` differ from the API's, or cannot be read as an integer
+ * in [0, 18]. Raised before signing; an unreachable node throws a plain {@link CasperTransactionsError}.
+ */
+export class TransferDecimalsError extends CasperTransactionsError {
+  constructor(
+    readonly reason: Cep18DecimalsReason,
+    readonly apiDecimals: number,
+    readonly onChainDecimals: number | null,
+  ) {
+    super(
+      new Error(
+        reason === 'decimalsMismatch'
+          ? 'errors:token-decimals-mismatch'
+          : 'errors:unverified-token-decimals',
+      ),
+      'sendTokenTransfer',
     );
   }
 }

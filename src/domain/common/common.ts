@@ -13,6 +13,9 @@ export type SupportedFiatCurrencies = 'USD';
  */
 export type EntryPointAuthorityReason = 'callerEntryPoint' | 'unverifiedEntryPoint';
 
+/** Why a token amount's on-chain `decimals` refuse it: they differ from the API's, or cannot be read within [0, 18]. */
+export type Cep18DecimalsReason = 'decimalsMismatch' | 'unverifiedDecimals';
+
 export interface IContractInfo {
   contractHash: string;
   contactName: string;

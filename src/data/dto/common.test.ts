@@ -3,6 +3,7 @@ import {
   deriveKeyType,
   dexIdToMarketDataProviderMap,
   getAccountInfoFromMap,
+  getCep18DecimalsRefusal,
   getCsprFiatAmount,
   getHashByType,
   getMarketDataProviderUrl,
@@ -175,5 +176,21 @@ describe('dto/common helpers', () => {
       expect(dexIdToMarketDataProviderMap[2]).toBe('CoinGecko');
       expect(dexIdToMarketDataProviderMap[3]).toBe('FriendlyMarket');
     });
+  });
+});
+
+describe('getCep18DecimalsRefusal', () => {
+  it.each([
+    [9, 9, null],
+    [0, 0, null],
+    [18, 18, null],
+    [10, 9, 'decimalsMismatch'],
+    [18, 6, 'decimalsMismatch'],
+    [9, null, 'unverifiedDecimals'],
+    [19, 19, 'unverifiedDecimals'],
+    [9, -1, 'unverifiedDecimals'],
+    [9, 9.5, 'unverifiedDecimals'],
+  ] as const)('(%p, %p) gives %p', (apiDecimals, onChainDecimals, expected) => {
+    expect(getCep18DecimalsRefusal(apiDecimals, onChainDecimals)).toBe(expected);
   });
 });

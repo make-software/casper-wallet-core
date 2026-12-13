@@ -29,12 +29,14 @@ export const CORE_ERROR_MESSAGE_KEYS = [
   'errors:server-510-error',
   'errors:server-error',
   'errors:timeout-error',
+  'errors:token-decimals-mismatch',
   'errors:transaction-settlement-timeout',
   'errors:transaction-watch-cancelled',
   'errors:unauthorized',
   'errors:unexpected',
   'errors:unexpected-http',
   'errors:unverified-entry-point',
+  'errors:unverified-token-decimals',
 ] as const;
 
 export type CoreErrorMessageKey = (typeof CORE_ERROR_MESSAGE_KEYS)[number];
