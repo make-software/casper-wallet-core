@@ -4,6 +4,33 @@ All notable changes to **CasperWalletCore** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] — Ledger and software signing parity
+
+**Release with the app update.** New error message key `'errors:fallback-deploy-mismatch'`.
+
+### Added
+
+- `FallbackDeployMismatchError` (`CasperTransactionsError`, type `'signature'`, `field` names
+  the first difference). The Ledger service throws it from `getSignedTransaction` when the
+  fallback Deploy does not match the TransactionV1, before the device is asked to sign.
+- `getNftTransferEntryPoint(standard)`: `transfer_from` for CEP-95, else `transfer`.
+
+### Changed
+
+- The CSPR, CEP-18, NFT and auction builders give the transaction and the fallback Deploy the
+  same `gasPrice` and the same timestamp (one is generated when none is passed), on every API
+  version.
+- A CSPR memo must be a decimal u64; anything else is refused before building. Memo `"0"` is
+  transfer id 0 on both forms (the TransactionV1 dropped it before).
+- The auction builder adds `new_validator` only for `REDELEGATE`, and refuses a redelegate
+  without one on every API version.
+- Ledger: an account index must be an integer in [0, 2^31) (`InvalidIndex` otherwise);
+  `signMessage` checks the device key at the index like `signTransaction` (`MsgSignatureFailed`
+  on a mismatch), and both compare keys case-insensitively; the app major is read from the
+  whole first version segment, so `10.x` apps take the TransactionV1 path; a signature that is
+  not 64 bytes (65 with the V byte) fails; `getSignedTransaction` verifies the signed
+  transaction and fails with `SignatureFailed` if it does not verify.
+
 ## [Unreleased] — Hardening: unknown amounts, unknown networks, digest and date input
 
 ### Added

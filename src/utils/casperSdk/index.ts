@@ -19,8 +19,9 @@
  *
  * The package declares `"sideEffects": false`, so a bundler that tree-shakes will also drop the
  * unused halves when importing through this barrel or the package root — the deep paths are the
- * guarantee for builds that do not. `./cep18-transfer`, `./dex-contract`, `./entry-point-type` and
- * `./rpcClient` are exported nowhere: they are internal to the library.
+ * guarantee for builds that do not. `./cep18-transfer`, `./cspr-transfer`, `./dex-contract`,
+ * `./entry-point-type`, `./fallback-equivalence` and `./rpcClient` are exported nowhere: they are
+ * internal to the library.
  */
 
 export * from './accountHash';
