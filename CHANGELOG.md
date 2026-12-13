@@ -22,7 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   unsigned integer) no longer shows `'0'`.
 - The CSPR, CEP-18, NFT and auction transaction builders and the DEX build methods throw on a
   `network` that is not a `CasperNetwork` instead of building a mainnet transaction. The
-  repositories report it as `CasperTransactionsError` / `DexError`.
+  repositories report it as `CasperTransactionsError` / `DexError`, before any node request.
 - `signDigest` and the EIP-712 digest-signing utils refuse anything but 32 bytes of hex
   (optionally `0x`-prefixed) with an `EIP712Error` (`INVALID_PARAMS`).
 - EIP-712 `validAfter` is read as seconds at any magnitude, like `sigDeadline` and
@@ -32,7 +32,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   the on-chain decimals check.
 - `useTokenBalances` (and so the swap and wrap hooks) formats a CEP-18 balance as the token's
   `decimalBalance`, so it matches the token list, including the raw balance for untrusted
-  `decimals`.
+  `decimals`. `useSwapTokens` and swap quotes scale amounts by the same rule, so such a token's
+  amounts are raw units; building its swap stays refused by the on-chain decimals check.
 
 ## [Unreleased] — On-chain CEP-18 decimals
 
