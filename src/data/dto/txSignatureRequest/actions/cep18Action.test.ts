@@ -207,6 +207,7 @@ describe('getTxSignatureRequestCep18Action — decimals', () => {
     const action = withPackage({});
     expect(action.decimals).toBe(2);
     expect(action.decimalAmount).toBe('10');
+    expect(action.formattedDecimalAmount).toBe('10');
     expect(action.symbol).toBe('MUSD');
   });
 

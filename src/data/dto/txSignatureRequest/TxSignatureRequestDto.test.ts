@@ -44,6 +44,7 @@ import {
 } from './TxSignatureRequestDto';
 import { getCsprFiatAmount } from '../common';
 import {
+  formatTokenBalance,
   isTxSignatureRequestAssociatedKeysAction,
   isTxSignatureRequestAuctionAction,
   isTxSignatureRequestCasperMarketAction,
@@ -689,7 +690,15 @@ describe('getTxSignatureRequestAction — CEP-18 amount type', () => {
   it('marks a CEP18 amount that is present as known', () => {
     const action = actionFor(CLValue.newCLUInt256('1000'));
 
-    expect(isTxSignatureRequestCep18Action(action) && action.isAmountUnknown).toBe(false);
+    if (!isTxSignatureRequestCep18Action(action)) {
+      throw new Error(`expected CEP18, got ${action.type}`);
+    }
+    expect(action).toMatchObject({
+      amount: '1000',
+      decimalAmount: '0.000001',
+      formattedDecimalAmount: formatTokenBalance('1000', 9),
+      isAmountUnknown: false,
+    });
   });
 });
 
