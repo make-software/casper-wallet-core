@@ -99,9 +99,6 @@ export interface ITxSignatureRequestCep18Action
       | 'recipientAccountInfo'
       | 'decimals'
       | 'symbol'
-      | 'amount'
-      | 'decimalAmount'
-      | 'formattedDecimalAmount'
       | 'fiatAmount'
       | 'contractName'
       | 'iconUrl'
@@ -113,6 +110,12 @@ export interface ITxSignatureRequestCep18Action
    * `formattedDecimalAmount` are then `'N/A'` and `fiatAmount` is `''`.
    */
   readonly isAmountUnknown: boolean;
+  /** Amount in the token's smallest unit; `'N/A'` when `isAmountUnknown`. */
+  readonly amount: string;
+  /** `amount` scaled by `decimals`; `'N/A'` when `isAmountUnknown`. */
+  readonly decimalAmount: string;
+  /** `decimalAmount` formatted for display; `'N/A'` when `isAmountUnknown`. */
+  readonly formattedDecimalAmount: string;
   readonly contractPackageHash: Maybe<string>;
   readonly contractHash: Maybe<string>;
   readonly contractLink: Maybe<string>;
@@ -173,9 +176,6 @@ export interface ITxSignatureRequestCasperMarketAction
       | 'nftTokenIds'
       | 'nftTokenUrlsMap'
       | 'iconUrl'
-      | 'amount'
-      | 'decimalAmount'
-      | 'formattedDecimalAmount'
       | 'fiatAmount'
     > {
   readonly entryPoint: string;
@@ -185,6 +185,12 @@ export interface ITxSignatureRequestCasperMarketAction
    * `formattedDecimalAmount` are then `'N/A'` and `fiatAmount` is `''`.
    */
   readonly isAmountUnknown: boolean;
+  /** Amount in motes; `'N/A'` when `isAmountUnknown`. */
+  readonly amount: string;
+  /** `amount` in CSPR; `'N/A'` when `isAmountUnknown`. */
+  readonly decimalAmount: string;
+  /** `decimalAmount` formatted for display; `'N/A'` when `isAmountUnknown`. */
+  readonly formattedDecimalAmount: string;
   readonly contractPackageHash: Maybe<string>;
   readonly contractHash: Maybe<string>;
   readonly contractLink: Maybe<string>;
