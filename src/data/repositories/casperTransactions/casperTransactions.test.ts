@@ -11,6 +11,7 @@ import {
   CasperNetwork,
   CasperTransactionsError,
   CSPR_COIN,
+  FallbackDeployMismatchError,
   GrpcUrl,
   IBuiltDexTransaction,
   ICasperLedgerService,
@@ -688,6 +689,25 @@ describe('composed sends', () => {
           signer,
         }),
       ).rejects.toBe(ledgerError);
+    });
+
+    it('passes a FallbackDeployMismatchError from the signer through unchanged', async () => {
+      mockGetStatus.mockResolvedValue(nodeStatus('2026-01-01T00:00:00.000Z'));
+      const { signer } = makeFakeSigner(sender);
+      const mismatch = new FallbackDeployMismatchError('args');
+      (signer.getSignedTransaction as jest.Mock).mockRejectedValueOnce(mismatch);
+      const repo = new CasperTransactionsRepository(GrpcUrl);
+      await expect(
+        repo.sendTokenTransfer({
+          token: { ...CSPR_COIN },
+          network: 'testnet',
+          casperNetworkApiVersion: '2.0.0',
+          toPublicKeyHex: recipient,
+          amount: '1',
+          paymentAmount: '0.1',
+          signer,
+        }),
+      ).rejects.toBe(mismatch);
     });
 
     it.each([

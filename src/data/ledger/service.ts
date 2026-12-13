@@ -27,6 +27,7 @@ import {
   TransportAvailabilityCheck,
   TransportCreator,
 } from '../../domain';
+import { assertFallbackEquivalent } from '../../utils/casperSdk/fallback-equivalence';
 import { delay, isKeysEqual } from '../../utils/common';
 
 const CONNECTION_TIMEOUT_MS = 60000;
@@ -39,6 +40,13 @@ const parseLedgerAppMajor = (appVersion?: string): number => {
   const major = Number(appVersion?.split('.')[0]);
   return Number.isInteger(major) ? major : 2;
 };
+
+const takeRS = (signatureRSV: Buffer): Buffer | null =>
+  signatureRSV.length === 65
+    ? signatureRSV.subarray(0, 64)
+    : signatureRSV.length === 64
+      ? signatureRSV
+      : null;
 
 // Registered at https://github.com/satoshilabs/slips/blob/master/slip-0044.md
 const CSPR_COIN_INDEX = 506;
@@ -453,9 +461,16 @@ export class CasperLedgerService implements ICasperLedgerService {
         });
       }
 
-      // remove V byte if included
-      const patchedSignature =
-        result.signatureRSV.length > 64 ? result.signatureRSV.subarray(0, 64) : result.signatureRSV;
+      const patchedSignature = takeRS(result.signatureRSV);
+
+      if (!patchedSignature) {
+        this.#processError({
+          status: LedgerEventStatus.SignatureFailed,
+          error: `Unexpected signature length ${result.signatureRSV.length}`,
+          publicKey: account.publicKey,
+          txHash,
+        });
+      }
 
       const prefixedSignatureHex = `02${patchedSignature.toString('hex')}`;
 
@@ -502,6 +517,10 @@ export class CasperLedgerService implements ICasperLedgerService {
     supportsTransactionV1Cb?: (publicKey: string, supports: boolean) => Promise<void>,
     tryRestoreConnection?: () => Promise<void>,
   ): Promise<Transaction> {
+    if (fallbackTxFromDeploy) {
+      assertFallbackEquivalent(tx, fallbackTxFromDeploy);
+    }
+
     if (!isValidLedgerAccountIndex(account.index)) {
       this.#processError({ status: LedgerEventStatus.InvalidIndex });
     }
@@ -526,6 +545,8 @@ export class CasperLedgerService implements ICasperLedgerService {
         PublicKey.fromHex(account.publicKey),
       );
 
+      this.#assertSignedTransactionVerifies(tx, account.publicKey);
+
       return tx;
     } else {
       if (!fallbackTxFromDeploy) {
@@ -545,7 +566,22 @@ export class CasperLedgerService implements ICasperLedgerService {
         PublicKey.fromHex(account.publicKey),
       );
 
+      this.#assertSignedTransactionVerifies(fallbackTxFromDeploy, account.publicKey);
+
       return fallbackTxFromDeploy;
+    }
+  }
+
+  #assertSignedTransactionVerifies(signed: Transaction, publicKey: string): void {
+    try {
+      signed.validate();
+    } catch {
+      this.#processError({
+        status: LedgerEventStatus.SignatureFailed,
+        error: 'Signed transaction does not verify',
+        publicKey,
+        txHash: signed.hash.toHex(),
+      });
     }
   }
 
@@ -597,9 +633,14 @@ export class CasperLedgerService implements ICasperLedgerService {
         });
       }
 
-      // remove V byte if included
-      const patchedSignature =
-        result.signatureRSV.length > 64 ? result.signatureRSV.subarray(0, 64) : result.signatureRSV;
+      const patchedSignature = takeRS(result.signatureRSV);
+
+      if (!patchedSignature) {
+        this.#processError({
+          status: LedgerEventStatus.MsgSignatureFailed,
+          error: `Unexpected signature length ${result.signatureRSV.length}`,
+        });
+      }
 
       this.#ledgerEventStatusSubject.next({
         status: LedgerEventStatus.MsgSignatureCompleted,
