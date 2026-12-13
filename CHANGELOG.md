@@ -22,6 +22,9 @@ map.
 - A CEP-18 send is scaled with the token contract's on-chain `decimals`. A send, swap or checked
   approval is refused when they differ from the API's or cannot be read. An unreachable node
   fails it with the usual `CasperTransactionsError` or `DexError`.
+- `buildSwapTransaction` refuses a CSPR leg whose `decimals` are not `CSPR_COIN.decimals`.
+- The swap flow builds the swap once before it signs a required approval. A swap the repository
+  refuses ends the flow with `{ type: 'failed', leg: 'approval' }` and nothing signed.
 
 ## [Unreleased] — Account authority: custom payment, Caller entry points, WASM spending limit
 
