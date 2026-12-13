@@ -662,7 +662,9 @@ describe('one parameter set', () => {
         );
 
         expect(transaction.args.getByName('new_validator')).toBeUndefined();
-        expect(Transaction.fromDeploy(fallbackDeploy).args.getByName('new_validator')).toBeUndefined();
+        expect(
+          Transaction.fromDeploy(fallbackDeploy).args.getByName('new_validator'),
+        ).toBeUndefined();
       },
     );
 

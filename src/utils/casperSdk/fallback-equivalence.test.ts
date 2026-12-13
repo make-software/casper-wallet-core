@@ -141,7 +141,10 @@ describe('assertFallbackEquivalent', () => {
 
   describe('names the first field that differs', () => {
     it('kind', () =>
-      expectMismatch(() => assertFallbackEquivalent(cspr().transaction, cspr().transaction), 'kind'));
+      expectMismatch(
+        () => assertFallbackEquivalent(cspr().transaction, cspr().transaction),
+        'kind',
+      ));
     it('hash', () =>
       expectMismatch(
         () =>
@@ -162,7 +165,8 @@ describe('assertFallbackEquivalent', () => {
       ));
     it('chainName', () =>
       expectMismatch(
-        () => assertFallbackEquivalent(cspr().transaction, fallbackOf(cspr({ network: 'mainnet' }))),
+        () =>
+          assertFallbackEquivalent(cspr().transaction, fallbackOf(cspr({ network: 'mainnet' }))),
         'chainName',
       ));
     it('timestamp', () =>
@@ -213,7 +217,8 @@ describe('assertFallbackEquivalent', () => {
       ));
     it('target version', () =>
       expectMismatch(
-        () => assertFallbackEquivalent(cep18().transaction, fallbackOf(cep18({ contractVersion: 4 }))),
+        () =>
+          assertFallbackEquivalent(cep18().transaction, fallbackOf(cep18({ contractVersion: 4 }))),
         'target',
       ));
     it('entryPoint', () =>

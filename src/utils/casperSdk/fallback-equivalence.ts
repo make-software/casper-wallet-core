@@ -23,7 +23,8 @@ const AUCTION_ENTRY_POINTS: Partial<Record<TransactionEntryPointEnum, string>> =
 
 const stripHashPrefix = (hash: string) => hash.replace(/^(hash-|contract-)/, '').toLowerCase();
 
-const typedBytes = (value: CLValue) => Conversions.encodeBase16(CLValueParser.toBytesWithType(value));
+const typedBytes = (value: CLValue) =>
+  Conversions.encodeBase16(CLValueParser.toBytesWithType(value));
 
 const argsByName = (args: Map<string, CLValue>): Map<string, string> => {
   const result = new Map<string, string>();
