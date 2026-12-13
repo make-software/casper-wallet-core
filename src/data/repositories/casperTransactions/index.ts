@@ -18,6 +18,7 @@ import {
   ISignMessageParams,
   ISignTransactionParams,
   ISignTransactionResponse,
+  EntryPointAuthorityReason,
   ILogger,
   LedgerError,
   TransferEntryPointError,
@@ -327,13 +328,28 @@ export class CasperTransactionsRepository implements ICasperTransactionsReposito
       this._log,
     );
     const reason = getEntryPointAuthorityReason(resolved?.entryPointType);
+    const refuse = (refusal: EntryPointAuthorityReason, cause: string): never => {
+      const error = new TransferEntryPointError(refusal, errorType);
+      this._log?.reportError(
+        error,
+        `${errorType} refused: ${cause} (package ${contractPackageHash}, entry point ${entryPoint}, ${network})`,
+      );
+      throw error;
+    };
 
-    if (reason || !resolved) {
-      throw new TransferEntryPointError(reason ?? 'unverifiedEntryPoint', errorType);
+    if (!resolved) {
+      return refuse('unverifiedEntryPoint', 'entry point could not be resolved');
+    }
+
+    if (reason) {
+      return refuse(reason, `${resolved.entryPointType} entry point`);
     }
 
     if (!resolved.versionOnlyPinIsBound && !casperNetworkApiVersion.startsWith('2.')) {
-      throw new TransferEntryPointError('unverifiedEntryPoint', errorType);
+      return refuse(
+        'unverifiedEntryPoint',
+        `version ${resolved.contractVersion} is not bound by a version-only pin on API ${casperNetworkApiVersion}`,
+      );
     }
 
     return {

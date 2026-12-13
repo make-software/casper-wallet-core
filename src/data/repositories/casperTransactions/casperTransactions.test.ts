@@ -14,6 +14,7 @@ import {
   IBuiltDexTransaction,
   ICasperLedgerService,
   ICasperSigner,
+  ILogger,
   INft,
   IToken,
   LedgerError,
@@ -1115,6 +1116,61 @@ describe('transfer entry point guard', () => {
       await expect(rejection).rejects.toBeInstanceOf(TransferEntryPointError);
       await expect(rejection).rejects.toMatchObject({ reason: 'unverifiedEntryPoint' });
       expect(signer.getSignedTransaction).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('with a logger', () => {
+    const sendWithLog = (casperNetworkApiVersion = '2.0.0') => {
+      const log = { reportError: jest.fn() } as unknown as ILogger;
+      const send = new CasperTransactionsRepository(GrpcUrl, {}, log).sendTokenTransfer({
+        token: cep18Token,
+        network: 'testnet',
+        casperNetworkApiVersion,
+        toPublicKeyHex: recipient,
+        amount: '1.5',
+        paymentAmount: '2.5',
+        signer: makeFakeSigner(sender).signer,
+      });
+
+      return { log, send };
+    };
+
+    it('passes its logger to the resolver', async () => {
+      const resolver = jest.spyOn(entryPointTypeModule, 'resolvePackageEntryPoint');
+      const { log, send } = sendWithLog();
+
+      await send;
+
+      expect(resolver.mock.calls[0][4]).toBe(log);
+    });
+
+    it.each([
+      ['an unresolved entry point', null, '2.0.0', 'could not be resolved'],
+      [
+        'a Caller entry point',
+        { ...RESOLVED_PACKAGE, entryPointType: EntryPointType.Caller },
+        '2.0.0',
+        'Caller',
+      ],
+      [
+        'an unbound version-only pin on 1.x',
+        { ...RESOLVED_PACKAGE, versionOnlyPinIsBound: false },
+        '1.5.8',
+        'not bound',
+      ],
+    ])('reports why it refuses %s', async (_, resolved, apiVersion, cause) => {
+      jest.spyOn(entryPointTypeModule, 'resolvePackageEntryPoint').mockResolvedValue(resolved);
+      const { log, send } = sendWithLog(apiVersion);
+
+      await expect(send).rejects.toBeInstanceOf(TransferEntryPointError);
+      expect(log.reportError).toHaveBeenCalledWith(
+        expect.any(TransferEntryPointError),
+        expect.stringContaining(cause),
+      );
+      expect(log.reportError).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.stringContaining(CONTRACT_PACKAGE_HASH),
+      );
     });
   });
 });

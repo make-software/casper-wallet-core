@@ -6,6 +6,7 @@ import {
   DEX_PAYMENT_AMOUNT,
   DexError,
   DexErrorType,
+  EntryPointAuthorityReason,
   IBuildApprovalParams,
   IBuildRevokeApprovalParams,
   IBuildSwapParams,
@@ -219,13 +220,28 @@ export class DexContractRepository implements IDexContractRepository {
       this._log,
     );
     const reason = getEntryPointAuthorityReason(resolved?.entryPointType);
+    const refuse = (refusal: EntryPointAuthorityReason, cause: string): never => {
+      const error = new ApprovalEntryPointError(refusal);
+      this._log?.reportError(
+        error,
+        `Approval refused: ${cause} (package ${contractPackageHash}, entry point ${entryPoint}, ${network})`,
+      );
+      throw error;
+    };
 
-    if (reason || !resolved) {
-      throw new ApprovalEntryPointError(reason ?? 'unverifiedEntryPoint');
+    if (!resolved) {
+      return refuse('unverifiedEntryPoint', 'entry point could not be resolved');
+    }
+
+    if (reason) {
+      return refuse(reason, `${resolved.entryPointType} entry point`);
     }
 
     if (!useTransactionV1 && !resolved.versionOnlyPinIsBound) {
-      throw new ApprovalEntryPointError('unverifiedEntryPoint');
+      return refuse(
+        'unverifiedEntryPoint',
+        `version ${resolved.contractVersion} is not bound by a version-only pin in a Deploy`,
+      );
     }
 
     return {

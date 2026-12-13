@@ -3,6 +3,7 @@ import { EntryPointType } from 'casper-js-sdk';
 import {
   ApprovalEntryPointError,
   DexError,
+  ILogger,
   TradeContractPackageHash,
   WrappedCsprContractPackageHash,
 } from '../../../domain';
@@ -331,6 +332,45 @@ describe('DexContractRepository', () => {
     );
 
     afterEach(() => jest.restoreAllMocks());
+
+    const setupWithLog = (type: EntryPointType | null, bound = true) => {
+      const log = { reportError: jest.fn() } as unknown as ILogger;
+      const repo = new DexContractRepository(GRPC_URL, DEX_CONFIG, undefined, {}, log);
+      jest.spyOn(repo as any, '_getClient').mockReturnValue({});
+      const resolver = jest
+        .spyOn(entryPointTypeModule, 'resolvePackageEntryPoint')
+        .mockResolvedValue(type === null ? null : resolved(type, bound));
+
+      return { repo, resolver, log };
+    };
+
+    it('passes its logger to the resolver', async () => {
+      const { repo, resolver, log } = setupWithLog(EntryPointType.Called);
+
+      await repo.buildApprovalTransaction(approvalParams(true));
+
+      expect(resolver.mock.calls[0][4]).toBe(log);
+    });
+
+    it.each([
+      ['an unresolved entry point', null, true, true, 'could not be resolved'],
+      ['a Caller entry point', EntryPointType.Caller, true, true, 'Caller'],
+      ['an unbound version-only pin on a Deploy', EntryPointType.Called, false, false, 'not bound'],
+    ])('reports why it refuses %s', async (_, type, bound, useTransactionV1, cause) => {
+      const { repo, log } = setupWithLog(type, bound);
+
+      await expect(
+        repo.buildApprovalTransaction(approvalParams(useTransactionV1)),
+      ).rejects.toBeInstanceOf(ApprovalEntryPointError);
+      expect(log.reportError).toHaveBeenCalledWith(
+        expect.any(ApprovalEntryPointError),
+        expect.stringContaining(cause),
+      );
+      expect(log.reportError).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.stringContaining(CONTRACT_PACKAGE_HASH),
+      );
+    });
 
     it('returns the V1 approval when the entry point is Called', async () => {
       const { repo, resolver } = setup(EntryPointType.Called);
