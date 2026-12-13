@@ -121,6 +121,7 @@ export const makeCep18TransferTransaction = ({
         chainName,
         ttl,
         timestamp,
+        gasPrice,
         contractVersion,
       }),
     );

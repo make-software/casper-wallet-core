@@ -63,27 +63,22 @@ export const buildCsprTransferTransactions = (
   casperNetworkApiVersion: string,
 ): IBuiltCasperTransaction => {
   const chainName = getCasperSdkChainName(network);
-
-  const transaction = makeCsprTransferTransaction({
+  const resolvedTimestamp = timestamp ?? new Date().toISOString();
+  const deployParams = {
     chainName,
     memo,
     recipientPublicKeyHex,
     senderPublicKeyHex,
     transferAmount: transferAmountMotes,
-    timestamp,
-    casperNetworkApiVersion,
+    timestamp: resolvedTimestamp,
     gasPrice,
-  });
+  };
 
   // required for old Ledger apps
-  const fallbackDeploy = makeCsprTransferDeploy({
-    chainName,
-    memo,
-    recipientPublicKeyHex,
-    senderPublicKeyHex,
-    transferAmount: transferAmountMotes,
-    timestamp,
-  });
+  const fallbackDeploy = makeCsprTransferDeploy(deployParams);
+  const transaction = casperNetworkApiVersion.startsWith('2.')
+    ? makeCsprTransferTransaction({ ...deployParams, casperNetworkApiVersion })
+    : Transaction.fromDeploy(makeCsprTransferDeploy(deployParams));
 
   return { transaction, fallbackDeploy };
 };
@@ -119,32 +114,27 @@ export const buildCep18TransferTransactions = (
   casperNetworkApiVersion: string,
 ): IBuiltCasperTransaction => {
   const chainName = getCasperSdkChainName(network);
-
-  const transaction = makeCep18TransferTransaction({
+  const resolvedTimestamp = timestamp ?? new Date().toISOString();
+  const deployParams = {
     chainName,
     contractPackageHash,
     paymentAmount: paymentAmountMotes,
     recipientPublicKeyHex,
     senderPublicKeyHex,
     transferAmount: transferAmountMotes,
-    timestamp,
-    casperNetworkApiVersion,
+    timestamp: resolvedTimestamp,
     gasPrice,
     contractVersion,
+  };
+
+  const transaction = makeCep18TransferTransaction({
+    ...deployParams,
+    casperNetworkApiVersion,
     protocolVersionMajor,
   });
 
   // required for old Ledger apps
-  const fallbackDeploy = makeCep18TransferDeploy({
-    chainName,
-    contractPackageHash,
-    paymentAmount: paymentAmountMotes,
-    recipientPublicKeyHex,
-    senderPublicKeyHex,
-    transferAmount: transferAmountMotes,
-    timestamp,
-    contractVersion,
-  });
+  const fallbackDeploy = makeCep18TransferDeploy(deployParams);
 
   return { transaction, fallbackDeploy };
 };
@@ -183,38 +173,29 @@ export const buildNftTransferTransactions = (
   casperNetworkApiVersion: string,
 ): IBuiltCasperTransaction => {
   const chainName = getCasperSdkChainName(network);
-  const sdkStandard = NftStandardToSdkStandardMap[nftStandard];
-
-  const transaction = makeNftTransferTransaction({
+  const resolvedTimestamp = timestamp ?? new Date().toISOString();
+  const deployParams = {
     chainName,
     contractPackageHash,
-    nftStandard: sdkStandard,
+    nftStandard: NftStandardToSdkStandardMap[nftStandard],
     paymentAmount: paymentAmountMotes,
     recipientPublicKeyHex,
     senderPublicKeyHex,
     tokenId,
     tokenHash,
-    timestamp,
-    casperNetworkApiVersion,
+    timestamp: resolvedTimestamp,
     gasPrice,
     contractVersion,
+  };
+
+  const transaction = makeNftTransferTransaction({
+    ...deployParams,
+    casperNetworkApiVersion,
     protocolVersionMajor,
   });
 
   // required for old Ledger apps
-  const fallbackDeploy = makeNftTransferDeploy({
-    chainName,
-    contractPackageHash,
-    nftStandard: sdkStandard,
-    paymentAmount: paymentAmountMotes,
-    recipientPublicKeyHex,
-    senderPublicKeyHex,
-    tokenId,
-    tokenHash,
-    timestamp,
-    gasPrice,
-    contractVersion,
-  });
+  const fallbackDeploy = makeNftTransferDeploy(deployParams);
 
   return { transaction, fallbackDeploy };
 };
@@ -249,31 +230,30 @@ export const buildAuctionManagerTransactions = (
 ): IBuiltCasperTransaction => {
   const chainName = getCasperSdkChainName(network);
   const contractEntryPoint = AuctionManagerEntryPointMap[entryPoint];
+  const isRedelegate = entryPoint === 'REDELEGATE';
 
-  const transaction = makeAuctionManagerTransaction({
+  if (isRedelegate && !newValidatorPublicKeyHex) {
+    throw new Error('Missing newValidatorPublicKeyHex param');
+  }
+
+  const resolvedTimestamp = timestamp ?? new Date().toISOString();
+  const auctionParams = {
     amount: amountMotes,
     paymentAmount: paymentAmountMotes,
     chainName: chainName as CasperNetworkName,
     contractEntryPoint,
     delegatorPublicKeyHex,
-    newValidatorPublicKeyHex,
     validatorPublicKeyHex,
-    timestamp,
-    casperNetworkApiVersion,
+    newValidatorPublicKeyHex: isRedelegate ? newValidatorPublicKeyHex : undefined,
+    timestamp: resolvedTimestamp,
     gasPrice,
-  });
+  };
 
   // required for old Ledger apps
-  const fallbackDeploy = makeAuctionManagerDeploy({
-    amount: amountMotes,
-    paymentAmount: paymentAmountMotes,
-    chainName: chainName as CasperNetworkName,
-    contractEntryPoint,
-    delegatorPublicKeyHex,
-    newValidatorPublicKeyHex,
-    validatorPublicKeyHex,
-    timestamp,
-  });
+  const fallbackDeploy = makeAuctionManagerDeploy(auctionParams);
+  const transaction = casperNetworkApiVersion.startsWith('2.')
+    ? makeAuctionManagerTransaction({ ...auctionParams, casperNetworkApiVersion })
+    : Transaction.fromDeploy(makeAuctionManagerDeploy(auctionParams));
 
   return { transaction, fallbackDeploy };
 };

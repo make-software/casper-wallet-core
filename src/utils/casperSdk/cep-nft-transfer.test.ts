@@ -1,4 +1,5 @@
 import {
+  getNftTransferEntryPoint,
   getRuntimeArgsForCep47Transfer,
   getRuntimeArgsForCep78Transfer,
   getRuntimeArgsForCep95Transfer,
@@ -201,5 +202,15 @@ describe('pinned NFT transfer version', () => {
     });
 
     expect(tx.getDeploy()?.session.storedVersionedContractByHash?.version).toBe(4);
+  });
+});
+
+describe('getNftTransferEntryPoint', () => {
+  it.each([
+    [NFTTokenStandard.CEP47, 'transfer'],
+    [NFTTokenStandard.CEP78, 'transfer'],
+    [NFTTokenStandard.CEP95, 'transfer_from'],
+  ])('%s calls %s', (standard, entryPoint) => {
+    expect(getNftTransferEntryPoint(standard)).toBe(entryPoint);
   });
 });

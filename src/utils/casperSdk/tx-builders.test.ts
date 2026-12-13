@@ -8,6 +8,7 @@ import {
   makeCep18TransferTransaction,
   makeCsprTransferDeploy,
   PrivateKey,
+  Transaction,
 } from 'casper-js-sdk';
 import { CasperNetwork } from '../../domain/common';
 import { CasperSdkNetworkName } from '../../domain/constants';
@@ -503,5 +504,114 @@ describe('unknown network', () => {
         '2.0.0',
       ),
     ).toThrow(UNKNOWN);
+  });
+});
+
+describe('one parameter set', () => {
+  const NEW_VALIDATOR = PrivateKey.generate(KeyAlgorithm.ED25519).publicKey.toHex();
+  const VALIDATOR = PrivateKey.generate(KeyAlgorithm.ED25519).publicKey.toHex();
+
+  const builds = {
+    cspr: (over: object, api: string) =>
+      buildCsprTransferTransactions(
+        {
+          network: 'testnet',
+          senderPublicKeyHex: sender,
+          recipientPublicKeyHex: recipient,
+          transferAmountMotes: '2500000000',
+          timestamp: TS,
+          ...over,
+        },
+        api,
+      ),
+    cep18: (over: object, api: string) =>
+      buildCep18TransferTransactions(
+        {
+          network: 'testnet',
+          contractPackageHash: PKG,
+          senderPublicKeyHex: sender,
+          recipientPublicKeyHex: recipient,
+          transferAmountMotes: '1000',
+          paymentAmountMotes: '1500000000',
+          timestamp: TS,
+          ...over,
+        },
+        api,
+      ),
+    nft: (over: object, api: string) =>
+      buildNftTransferTransactions(
+        {
+          network: 'testnet',
+          contractPackageHash: PKG,
+          nftStandard: 'CEP78',
+          senderPublicKeyHex: sender,
+          recipientPublicKeyHex: recipient,
+          paymentAmountMotes: '3000000000',
+          tokenId: '7',
+          timestamp: TS,
+          ...over,
+        },
+        api,
+      ),
+    auction: (over: object, api: string) =>
+      buildAuctionManagerTransactions(
+        {
+          network: 'testnet',
+          entryPoint: 'DELEGATE',
+          delegatorPublicKeyHex: sender,
+          validatorPublicKeyHex: VALIDATOR,
+          amountMotes: '500000000000',
+          paymentAmountMotes: '2500000000',
+          timestamp: TS,
+          ...over,
+        },
+        api,
+      ),
+  };
+
+  describe.each(Object.entries(builds))('%s', (_name, build) => {
+    it.each(['2.0.0', '1.5.8'])('forwards gasPrice to both forms on API %s', api => {
+      const { transaction, fallbackDeploy } = build({ gasPrice: 3 }, api);
+
+      expect(transaction.pricingMode.paymentLimited?.gasPriceTolerance).toBe(3);
+      expect(fallbackDeploy.header.gasPrice).toBe(3);
+    });
+
+    it('gives both forms one timestamp when none is passed', () => {
+      const { transaction, fallbackDeploy } = build({ timestamp: undefined }, '2.0.0');
+
+      expect(transaction.timestamp).toEqual(Transaction.fromDeploy(fallbackDeploy).timestamp);
+    });
+  });
+
+  describe.each(['2.0.0', '1.5.8'])('auction on API %s', api => {
+    it.each(['DELEGATE', 'UNDELEGATE'] as const)(
+      'leaves new_validator out of %s even when one is passed',
+      entryPoint => {
+        const { transaction, fallbackDeploy } = builds.auction(
+          { entryPoint, newValidatorPublicKeyHex: NEW_VALIDATOR },
+          api,
+        );
+
+        expect(transaction.args.getByName('new_validator')).toBeUndefined();
+        expect(Transaction.fromDeploy(fallbackDeploy).args.getByName('new_validator')).toBeUndefined();
+      },
+    );
+
+    it('puts new_validator on both forms of a redelegate', () => {
+      const { transaction, fallbackDeploy } = builds.auction(
+        { entryPoint: 'REDELEGATE', newValidatorPublicKeyHex: NEW_VALIDATOR },
+        api,
+      );
+
+      expect(transaction.args.getByName('new_validator')).toBeDefined();
+      expect(Transaction.fromDeploy(fallbackDeploy).args.getByName('new_validator')).toBeDefined();
+    });
+
+    it('refuses a redelegate without a new validator', () => {
+      expect(() => builds.auction({ entryPoint: 'REDELEGATE' }, api)).toThrow(
+        'Missing newValidatorPublicKeyHex param',
+      );
+    });
   });
 });

@@ -32,6 +32,12 @@ export const NftStandardToSdkStandardMap: Record<NftStandard, NFTTokenStandard> 
   CEP95: NFTTokenStandard.CEP95,
 };
 
+/** The entry point an NFT transfer calls for a standard: `transfer_from` for CEP-95, else `transfer`. */
+export const getNftTransferEntryPoint = (
+  standard: NFTTokenStandard,
+): 'transfer' | 'transfer_from' =>
+  standard === NFTTokenStandard.CEP95 ? 'transfer_from' : 'transfer';
+
 export interface IMakeNftTransferDeployParams {
   nftStandard: NFTTokenStandard;
   contractPackageHash: string;
@@ -113,7 +119,7 @@ export const makeNftTransferDeploy = ({
 
   session.storedVersionedContractByHash = new StoredVersionedContractByHash(
     ContractHash.newContract(contractPackageHash),
-    nftStandard === NFTTokenStandard.CEP95 ? 'transfer_from' : 'transfer',
+    getNftTransferEntryPoint(nftStandard),
     args,
     contractVersion,
   );
@@ -156,7 +162,7 @@ export const makeNftTransferTransaction = ({
   if (casperNetworkApiVersion.startsWith('2.')) {
     let txBuilder = new ContractCallBuilder()
       .byPackageHash(contractPackageHash, contractVersion, protocolVersionMajor)
-      .entryPoint(nftStandard === NFTTokenStandard.CEP95 ? 'transfer_from' : 'transfer')
+      .entryPoint(getNftTransferEntryPoint(nftStandard))
       .from(PublicKey.fromHex(senderPublicKeyHex))
       .chainName(chainName)
       .ttl(ttl)
@@ -189,6 +195,7 @@ export const makeNftTransferTransaction = ({
         tokenId,
         tokenHash,
         timestamp,
+        gasPrice,
         contractVersion,
       }),
     );

@@ -30,6 +30,10 @@ import { isTransactionSignedBy } from '../../../utils/transactions';
 import { createCasperRpcClient } from '../../../utils/casperSdk/rpcClient';
 import { getCasperSdkChainName } from '../../../utils/casperSdk/network';
 import {
+  getNftTransferEntryPoint,
+  NftStandardToSdkStandardMap,
+} from '../../../utils/casperSdk/cep-nft-transfer';
+import {
   createCep18DecimalsCaches,
   createContractEntryPointCaches,
   getEntryPointAuthorityReason,
@@ -164,7 +168,7 @@ export class CasperTransactionsRepository implements ICasperTransactionsReposito
 
       const { versionOnlyPinIsBound, ...pinned } = await this._resolveTransferVersion(
         nft.contractPackageHash,
-        nft.standard === 'CEP95' ? 'transfer_from' : 'transfer',
+        getNftTransferEntryPoint(NftStandardToSdkStandardMap[nft.standard]),
         network,
         'sendNftTransfer',
         casperNetworkApiVersion,
