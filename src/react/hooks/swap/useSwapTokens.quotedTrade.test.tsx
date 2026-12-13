@@ -144,7 +144,7 @@ describe('useSwapTokens quotedTrade against the requested amount', () => {
   });
 
   it('gives no quotedTrade when the ExactOut quote is for a different amount_out', async () => {
-    const { result } = renderWithRawQuote(rawQuote('4000000000', '1999999'));
+    const { result } = renderWithRawQuote(rawQuote('2000000', '1999999'));
 
     await act(async () => {
       result.current.setInitialTokens(TOKEN_IN, TOKEN_OUT);
@@ -156,6 +156,11 @@ describe('useSwapTokens quotedTrade against the requested amount', () => {
     await waitFor(() => expect(result.current.quoteData.error).toBeTruthy(), { timeout: 3000 });
 
     expect(isSwapQuoteMismatchError(result.current.quoteData.error)).toBe(true);
+    expect(result.current.quoteData.error).toMatchObject({
+      quoteType: SwapQuoteType.ExactOut,
+      requestedAmount: '2000000',
+      quotedAmount: '1999999',
+    });
     expect(result.current.quotedTrade).toBeNull();
   });
 

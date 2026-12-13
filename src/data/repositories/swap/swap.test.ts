@@ -144,6 +144,31 @@ describe('SwapRepository', () => {
           expect(isSwapQuoteMismatchError(error)).toBe(true);
         },
       );
+
+      it('does not report an HTTP failure of the quote request as a mismatch', async () => {
+        const http = createMockHttpProvider();
+        http.get.mockRejectedValueOnce(
+          new HttpClientError('Bad Request', { type: 'getQuote', status: 400 }),
+        );
+        const repo = new SwapRepository(http, TradeApiUrl, WrappedCsprContractPackageHash);
+
+        const error = await repo
+          .getQuote({
+            network: 'mainnet',
+            tokenIn,
+            tokenOut,
+            amount: '2000000000',
+            typeId: SwapQuoteType.ExactIn,
+          })
+          .catch((e: unknown) => e);
+
+        expect(isSwapError(error)).toBe(true);
+        expect(isSwapQuoteMismatchError(error)).toBe(false);
+      });
+
+      it('does not match a plain getQuote SwapError', () => {
+        expect(isSwapQuoteMismatchError(new SwapError(new Error('x'), 'getQuote'))).toBe(false);
+      });
     });
 
     it('sends the quote request with package hashes, amount, and type_id', async () => {
