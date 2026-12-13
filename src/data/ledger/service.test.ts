@@ -37,6 +37,8 @@ const okSign = (
   ...overrides,
 });
 
+const DISTINCT_RSV = Buffer.from(Array.from({ length: 65 }, (_, i) => i));
+
 const okAppInfo = { returnCode: 0x9000, appName: 'Casper', appVersion: '3.0.5' };
 
 // An unrecognized returnCode keeps the status-word path from settling on its own, so assertions
@@ -180,9 +182,10 @@ describe('account index range', () => {
     expect(app.signMessage).not.toHaveBeenCalled();
   });
 
-  it.each([1.5, null])('getSignedTransaction rejects index %p', async index => {
-    const app = makeFakeApp();
+  it.each([1.5, null])('getSignedTransaction rejects index %p before the device', async index => {
+    const app = makeFakeApp(oldApp);
     const { service } = await connectService(app);
+    app.getAppInfo.mockClear();
 
     await expect(
       service.getSignedTransaction(makeTx(), {
@@ -190,6 +193,8 @@ describe('account index range', () => {
         index: index as number,
       }),
     ).rejects.toMatchObject({ message: expect.stringContaining(LedgerEventStatus.InvalidIndex) });
+    expect(app.getAppInfo).not.toHaveBeenCalled();
+    expect(app.getAddressAndPubKey).not.toHaveBeenCalled();
     expect(app.sign).not.toHaveBeenCalled();
   });
 
@@ -309,15 +314,20 @@ describe('signature length', () => {
     await expect(service.signMessage('hi', ACCOUNT)).rejects.toMatchObject({
       message: expect.stringContaining(LedgerEventStatus.MsgSignatureFailed),
     });
+    await expect(service.signMessage('hi', ACCOUNT)).rejects.toMatchObject({
+      message: expect.stringContaining('Unexpected signature length 63'),
+    });
   });
 
   it('takes the first 64 bytes of a 65-byte message signature', async () => {
-    const app = makeFakeApp({ signMessage: jest.fn(async () => okSign(65)) });
+    const app = makeFakeApp({
+      signMessage: jest.fn(async () => ({ ...okSign(), signatureRSV: DISTINCT_RSV })),
+    });
     const { service } = await connectService(app);
 
     const { signature } = await service.signMessage('hi', ACCOUNT);
 
-    expect(signature.length).toBe(64);
+    expect(Buffer.from(signature)).toEqual(DISTINCT_RSV.subarray(0, 64));
   });
 });
 
@@ -389,6 +399,33 @@ describe('fallback check and validation in getSignedTransaction', () => {
       message: expect.stringContaining('Signed transaction does not verify'),
     });
   });
+
+  it('rejects a fallback signature that does not verify on an old app', async () => {
+    const pair = realPair();
+    const app = makeFakeApp(oldApp);
+    const { service } = await connectService(app);
+
+    await expect(
+      service.getSignedTransaction(
+        pair.transaction,
+        ACCOUNT,
+        Transaction.fromDeploy(pair.fallbackDeploy),
+      ),
+    ).rejects.toMatchObject({
+      message: expect.stringContaining('Signed transaction does not verify'),
+    });
+  });
+
+  it('names why the signed transaction does not verify', async () => {
+    const app = makeFakeApp();
+    const { service } = await connectService(app);
+
+    await expect(
+      service.getSignedTransaction(realPair().transaction, ACCOUNT),
+    ).rejects.toMatchObject({
+      message: expect.stringMatching(/Signed transaction does not verify: \w/),
+    });
+  });
 });
 
 describe('CasperLedgerService', () => {
@@ -427,6 +464,31 @@ describe('CasperLedgerService', () => {
       expect(app.sign).toHaveBeenCalledWith(expect.any(String), Buffer.from(deploy.toBytes()));
       expect(cb).toHaveBeenCalledWith(ACCOUNT.publicKey, false);
     });
+
+    it.each([
+      ['rejects', () => Promise.reject(new Error('persist failed'))],
+      [
+        'throws',
+        () => {
+          throw new Error('persist failed');
+        },
+      ],
+    ])(
+      'keeps the signature and reports the error when supportsTransactionV1Cb %s',
+      async (_how, impl) => {
+        const app = makeFakeApp();
+        const onCallbackError = jest.fn();
+        const { service } = await connectService(app, { onCallbackError });
+
+        const resp = await service.signTransaction(makeTx(), ACCOUNT, jest.fn(impl));
+        await flushMicrotasks();
+
+        expect(resp.signature).toHaveLength(64);
+        expect(onCallbackError).toHaveBeenCalledWith(
+          expect.objectContaining({ message: 'persist failed' }),
+        );
+      },
+    );
 
     it('treats a missing appVersion as "2" (old-app path)', async () => {
       const app = makeFakeApp({
@@ -580,13 +642,15 @@ describe('CasperLedgerService', () => {
 
   describe('signature post-processing', () => {
     it('strips the V byte from a 65-byte RSV signature and prefixes 0x02', async () => {
-      const app = makeFakeApp({ sign: jest.fn(async () => okSign(65)) });
+      const app = makeFakeApp({
+        sign: jest.fn(async () => ({ ...okSign(), signatureRSV: DISTINCT_RSV })),
+      });
       const { service } = await connectService(app);
       const tx = makeTx();
 
       const resp = await service.signTransaction(tx, ACCOUNT);
 
-      expect(resp.signature).toHaveLength(64);
+      expect(Buffer.from(resp.signature)).toEqual(DISTINCT_RSV.subarray(0, 64));
       expect(resp.prefixedSignature[0]).toBe(0x02);
       expect(resp.prefixedSignature).toHaveLength(65);
       expect(resp.prefixedSignatureHex).toBe(`02${resp.signatureHex}`);

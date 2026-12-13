@@ -14,7 +14,10 @@ export interface ISignTransactionResponse {
 }
 
 export interface ISignTransactionOptions {
-  /** Legacy Deploy equivalent for signers that cannot sign TransactionV1 (old Ledger apps). */
+  /**
+   * Legacy Deploy equivalent for signers that cannot sign TransactionV1 (old Ledger apps). The
+   * Ledger signer refuses one that is not the Deploy form of the transaction.
+   */
   fallbackDeploy?: Deploy;
 }
 

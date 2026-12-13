@@ -409,7 +409,7 @@ export class CasperLedgerService implements ICasperLedgerService {
           );
         }
 
-        supportsTransactionV1Cb?.(publicKey, true);
+        this.#notifyCallback(supportsTransactionV1Cb, publicKey, true);
       } else {
         const deploy = tx.getDeploy();
 
@@ -429,7 +429,7 @@ export class CasperLedgerService implements ICasperLedgerService {
           );
         }
 
-        supportsTransactionV1Cb?.(publicKey, false);
+        this.#notifyCallback(supportsTransactionV1Cb, publicKey, false);
       }
 
       await this.#processDelayAfterAction();
@@ -572,13 +572,27 @@ export class CasperLedgerService implements ICasperLedgerService {
     }
   }
 
+  #notifyCallback(
+    callback: ((publicKey: string, supports: boolean) => Promise<void>) | undefined,
+    publicKey: string,
+    supports: boolean,
+  ): void {
+    const report = (e: unknown) => this.#options.onCallbackError?.(e);
+
+    try {
+      Promise.resolve(callback?.(publicKey, supports)).catch(report);
+    } catch (e) {
+      report(e);
+    }
+  }
+
   #assertSignedTransactionVerifies(signed: Transaction, publicKey: string): void {
     try {
       signed.validate();
-    } catch {
+    } catch (e) {
       this.#processError({
         status: LedgerEventStatus.SignatureFailed,
-        error: 'Signed transaction does not verify',
+        error: `Signed transaction does not verify: ${e instanceof Error ? e.message : String(e)}`,
         publicKey,
         txHash: signed.hash.toHex(),
       });
