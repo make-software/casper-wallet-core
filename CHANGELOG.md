@@ -4,6 +4,32 @@ All notable changes to **CasperWalletCore** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] — Hardening: unknown amounts, unknown networks, digest and date input
+
+### Added
+
+- `isAmountUnknown` on the CEP-18, AUCTION and CSPR_MARKET signing-request actions. When true,
+  `amount`, `decimalAmount` and `formattedDecimalAmount` are `'N/A'` and `fiatAmount` is `''`:
+  show no amount for the action.
+- `getCasperSdkChainName(network)`: the SDK chain name of a `CasperNetwork`; throws on an
+  unknown one.
+
+### Changed
+
+- A CEP-18 or CSPR.market call with no `amount` (or a CSPR.market `amount` that is not an
+  unsigned integer), and the auction entry points that take none (`activate_bid`,
+  `change_bid_public_key`, `add_reservations`, `cancel_reservations`), no longer show `'0'`.
+- The CSPR, CEP-18, NFT and auction transaction builders and the DEX build methods throw on a
+  `network` that is not a `CasperNetwork` instead of building a mainnet transaction. The
+  repositories report it as `CasperTransactionsError` / `DexError`.
+- `signDigest` and the EIP-712 digest-signing utils refuse anything but 32 bytes of hex
+  (optionally `0x`-prefixed) with an `EIP712Error` (`INVALID_PARAMS`).
+- EIP-712 `validAfter` is read as seconds at any magnitude, like `sigDeadline` and
+  `expiration`.
+- A token whose API `decimals` are not an integer in [0, 18] shows its raw balance and no fiat
+  value, keeps the API `decimals`, and no longer fails `getTokens`. Sending it stays refused by
+  the on-chain decimals check.
+
 ## [Unreleased] — On-chain CEP-18 decimals
 
 **Release with the app update.** Two new error message keys,
