@@ -108,6 +108,11 @@ export interface ITxSignatureRequestCep18Action
     > {
   readonly entryPoint: string;
   readonly type: 'CEP18';
+  /**
+   * True when the call carries no readable amount; `amount`, `decimalAmount` and
+   * `formattedDecimalAmount` are then `'N/A'` and `fiatAmount` is `''`.
+   */
+  readonly isAmountUnknown: boolean;
   readonly contractPackageHash: Maybe<string>;
   readonly contractHash: Maybe<string>;
   readonly contractLink: Maybe<string>;
@@ -175,6 +180,11 @@ export interface ITxSignatureRequestCasperMarketAction
     > {
   readonly entryPoint: string;
   readonly type: 'CSPR_MARKET';
+  /**
+   * True when the call carries no readable amount; `amount`, `decimalAmount` and
+   * `formattedDecimalAmount` are then `'N/A'` and `fiatAmount` is `''`.
+   */
+  readonly isAmountUnknown: boolean;
   readonly contractPackageHash: Maybe<string>;
   readonly contractHash: Maybe<string>;
   readonly contractLink: Maybe<string>;
@@ -220,6 +230,11 @@ export interface ITxSignatureRequestAuctionAction
       | 'fiatAmount'
     > {
   readonly type: 'AUCTION';
+  /**
+   * True when the call carries no readable amount; `amount`, `decimalAmount` and
+   * `formattedDecimalAmount` are then `'N/A'` and `fiatAmount` is `''`.
+   */
+  readonly isAmountUnknown: boolean;
   readonly entryPoint: string;
   readonly contractPackageHash: Maybe<string>;
   readonly contractHash: Maybe<string>;

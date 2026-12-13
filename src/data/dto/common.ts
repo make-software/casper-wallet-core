@@ -1,5 +1,6 @@
 import {
   formatFiatBalance,
+  formatTokenBalance,
   getAccountHashFromPublicKey,
   getContractNftUrl,
   getDecimalTokenBalance,
@@ -57,6 +58,26 @@ export function getCep18DecimalsRefusal(
   }
 
   return onChainDecimals === apiDecimals ? null : 'decimalsMismatch';
+}
+
+/** Amount fields of a signing-request action whose call carries no readable amount. */
+export const UNKNOWN_AMOUNT = {
+  amount: 'N/A',
+  decimalAmount: 'N/A',
+  formattedDecimalAmount: 'N/A',
+  fiatAmount: '',
+  isAmountUnknown: true,
+} as const;
+
+/** Amount fields of an action carrying a readable CSPR `amount` (motes). */
+export function knownCsprAmount(amount: string, csprFiatRate?: string | number) {
+  return {
+    amount,
+    decimalAmount: getDecimalTokenBalance(amount, CSPR_COIN.decimals),
+    formattedDecimalAmount: formatTokenBalance(amount, CSPR_COIN.decimals),
+    fiatAmount: getCsprFiatAmount(amount, csprFiatRate),
+    isAmountUnknown: false,
+  };
 }
 
 export function getCsprFiatAmount(amount: string | number, rate?: string | number) {

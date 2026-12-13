@@ -670,10 +670,26 @@ describe('getTxSignatureRequestAction — CEP-18 amount type', () => {
     expect(isTxSignatureRequestUnknownContractAction(action)).toBe(true);
   });
 
-  it('keeps a call with no amount as a CEP18 action with amount 0', () => {
+  it('shows a call with no amount as a CEP18 action with an unknown amount', () => {
     const action = actionFor();
 
-    expect(isTxSignatureRequestCep18Action(action) && action.amount).toBe('0');
+    if (!isTxSignatureRequestCep18Action(action)) {
+      throw new Error(`expected CEP18, got ${action.type}`);
+    }
+    expect(action).toMatchObject({
+      amount: 'N/A',
+      decimalAmount: 'N/A',
+      formattedDecimalAmount: 'N/A',
+      fiatAmount: '',
+      isAmountUnknown: true,
+    });
+    expect(action.args).not.toHaveProperty('amount');
+  });
+
+  it('marks a CEP18 amount that is present as known', () => {
+    const action = actionFor(CLValue.newCLUInt256('1000'));
+
+    expect(isTxSignatureRequestCep18Action(action) && action.isAmountUnknown).toBe(false);
   });
 });
 

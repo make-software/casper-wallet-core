@@ -7,8 +7,12 @@ import {
   ITxSignatureRequestAuctionAction,
 } from '../../../../domain';
 import { Maybe } from '../../../../typings';
-import { deriveKeyType, getAccountInfoFromMap, getCsprFiatAmount } from '../../common';
-import { formatTokenBalance, getDecimalTokenBalance } from '../../../../utils';
+import {
+  deriveKeyType,
+  getAccountInfoFromMap,
+  knownCsprAmount,
+  UNKNOWN_AMOUNT,
+} from '../../common';
 import { getContractInfo } from '../common';
 import { getTxSignatureRequestArgs } from './argumentsParser';
 import {
@@ -129,7 +133,9 @@ export function getTxSignatureRequestAuctionAction(
       : spec.toValidator
         ? publicKeyHex(tx, spec.toValidator)
         : null;
-  const amount = spec.amount ? (tx.args.getByName(spec.amount)?.toString() ?? '0') : '0';
+  const amountFields = spec.amount
+    ? knownCsprAmount(tx.args.getByName(spec.amount)!.toString(), csprFiatRate)
+    : UNKNOWN_AMOUNT;
   const consumed = new Set(
     [spec.fromValidator, spec.toValidator, spec.amount, spec.reservations].filter(
       (name): name is string => !!name && name !== TO_SENDER,
@@ -152,10 +158,7 @@ export function getTxSignatureRequestAuctionAction(
   return {
     type: 'AUCTION',
     entryPoint,
-    amount,
-    decimalAmount: getDecimalTokenBalance(amount, CSPR_COIN.decimals),
-    formattedDecimalAmount: formatTokenBalance(amount, CSPR_COIN.decimals),
-    fiatAmount: getCsprFiatAmount(amount, csprFiatRate),
+    ...amountFields,
     decimals: CSPR_COIN.decimals,
     symbol: CSPR_COIN.symbol,
 

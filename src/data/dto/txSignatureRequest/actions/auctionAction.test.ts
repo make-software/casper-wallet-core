@@ -162,8 +162,43 @@ describe('getTxSignatureRequestAuctionAction — per entry point', () => {
     const action = auctionOf(native(EntryPoint.ActivateBid, { validator: pk(VALIDATOR_A) }));
 
     expect(action.toValidator).toBe(VALIDATOR_A.toHex());
-    expect(action.amount).toBe('0');
+    expect(action).toMatchObject({
+      amount: 'N/A',
+      decimalAmount: 'N/A',
+      formattedDecimalAmount: 'N/A',
+      fiatAmount: '',
+      isAmountUnknown: true,
+      decimals: 9,
+      symbol: 'CSPR',
+    });
     expect(action.args).toEqual({});
+  });
+
+  it('marks a delegate amount as known', () => {
+    const action = auctionOf(native(EntryPoint.Delegate, delegateArgs()));
+
+    expect(action.isAmountUnknown).toBe(false);
+    expect(action.amount).toBe(AMOUNT);
+  });
+
+  it('shows no fiat for an entry point without an amount, even with a rate', () => {
+    const tx = auctionContractCall('change_bid_public_key', {
+      public_key: pk(VALIDATOR_A),
+      new_public_key: pk(VALIDATOR_B),
+    });
+    const action = getTxSignatureRequestAction(
+      tx,
+      '0.05',
+      'testnet',
+      SENDER.toHex(),
+      {},
+      null,
+      null,
+      false,
+    );
+
+    expect(isTxSignatureRequestAuctionAction(action) && action.fiatAmount).toBe('');
+    expect(isTxSignatureRequestAuctionAction(action) && action.isAmountUnknown).toBe(true);
   });
 
   it('shows the old and new key of change_bid_public_key', () => {

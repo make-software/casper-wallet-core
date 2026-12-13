@@ -3,7 +3,7 @@ import { IAccountInfo, IContractPackage, ITxSignatureRequestCep18Action } from '
 import { Maybe } from '../../../../typings';
 import { formatTokenBalance, getDecimalTokenBalance } from '../../../../utils';
 import { getAccountKeyDataFromCLValue, getContractInfo } from '../common';
-import { getAccountInfoFromMap, getTrustedCep18Decimals } from '../../common';
+import { getAccountInfoFromMap, getTrustedCep18Decimals, UNKNOWN_AMOUNT } from '../../common';
 import { getTxSignatureRequestArgs } from './argumentsParser';
 
 export function getTxSignatureRequestCep18Action(
@@ -15,7 +15,19 @@ export function getTxSignatureRequestCep18Action(
   const decimals = trustedDecimals ?? 0;
   const symbol = trustedDecimals === null ? '' : (contractPackage?.symbol ?? '');
 
-  const amount = tx.args.getByName('amount')?.toString() ?? '0';
+  const amountArg = tx.args.getByName('amount');
+  const amountFields = amountArg
+    ? (() => {
+        const amount = amountArg.toString();
+        return {
+          amount,
+          decimalAmount: getDecimalTokenBalance(amount, decimals),
+          formattedDecimalAmount: formatTokenBalance(amount, decimals),
+          fiatAmount: '',
+          isAmountUnknown: false,
+        };
+      })()
+    : UNKNOWN_AMOUNT;
 
   const { recipient, owner, consumed } = getCep18Parties(tx);
   const recipientKey = recipient?.accountKey ?? '';
@@ -28,10 +40,7 @@ export function getTxSignatureRequestCep18Action(
   );
 
   return {
-    amount,
-    decimalAmount: getDecimalTokenBalance(amount, decimals),
-    formattedDecimalAmount: formatTokenBalance(amount, decimals),
-    fiatAmount: '',
+    ...amountFields,
     recipientAccountInfo,
     recipientKey: recipientAccountInfo?.publicKey || recipientKey,
     recipientKeyType: recipientAccountInfo?.publicKey ? 'publicKey' : recipientKeyType,
