@@ -78,6 +78,14 @@ const collect = async (deps: ISwapFlowDeps, params = startParams()) => {
   return { handle, events, types: events.map(e => e.type), result: await handle.done };
 };
 
+const waitUntil = async (condition: () => boolean) => {
+  for (let i = 0; i < 100 && !condition(); i += 1) {
+    await new Promise(resolve => setTimeout(resolve, 1));
+  }
+
+  expect(condition()).toBe(true);
+};
+
 describe('createSwapFlowRunner', () => {
   it('skips the approval leg for a native CSPR input', async () => {
     const deps = makeDeps();
@@ -331,6 +339,113 @@ describe('createSwapFlowRunner', () => {
     expect((await events).map(e => e.type)).toContain('cancelled');
     expect(result.status).toBe('cancelled');
     expect(result.swapHash).toBe('0xswap');
+  });
+
+  describe('cancel while sendDexTransaction is in flight', () => {
+    const heldSend = (hash: string) => {
+      let release: () => void = () => undefined;
+      const sendDexTransaction = jest.fn(
+        () => new Promise<string>(resolve => (release = () => resolve(hash))),
+      );
+
+      return { sendDexTransaction, release: () => release() };
+    };
+
+    const cancelDuringSend = async (
+      deps: ISwapFlowDeps,
+      held: ReturnType<typeof heldSend>,
+      params = startParams(),
+    ) => {
+      const handle = createSwapFlowRunner(deps).start(params);
+      const events = firstValueFrom(handle.events$.pipe(toArray()));
+
+      await waitUntil(() => held.sendDexTransaction.mock.calls.length > 0);
+      handle.cancel();
+      held.release();
+
+      const all = await events;
+
+      return { events: all, types: all.map(e => e.type), result: await handle.done };
+    };
+
+    it('reports the swap as sent with its hash, then cancelled', async () => {
+      const held = heldSend('0xswap');
+      const deps = makeDeps({ casperTransactionsRepository: held });
+
+      const { events, types, result } = await cancelDuringSend(deps, held);
+
+      expect(types).toEqual([
+        'approval:checking',
+        'approval:not-required',
+        'swap:signing',
+        'swap:sent',
+        'cancelled',
+      ]);
+      expect(events).toContainEqual({ type: 'swap:sent', hash: '0xswap' });
+      expect(result).toEqual({ status: 'cancelled', approvalHash: undefined, swapHash: '0xswap' });
+      expect(deps.transactionStatusRepository.waitForTransaction).not.toHaveBeenCalled();
+    });
+
+    it('reports the approval as sent with its hash and never builds the swap', async () => {
+      const held = heldSend('0xapproval');
+      const deps = makeDeps({
+        dexContractRepository: stubDexContractRepository({
+          checkApprovalRequired: jest.fn().mockResolvedValue(true),
+          buildApprovalTransaction: jest.fn().mockResolvedValue(BUILT_APPROVAL),
+          buildSwapTransaction: jest.fn().mockResolvedValue(BUILT_SWAP),
+        }),
+        casperTransactionsRepository: held,
+      });
+
+      const { types, result } = await cancelDuringSend(deps, held);
+
+      expect(types).toEqual([
+        'approval:checking',
+        'approval:signing',
+        'approval:sent',
+        'cancelled',
+      ]);
+      expect(result).toEqual({
+        status: 'cancelled',
+        approvalHash: '0xapproval',
+        swapHash: undefined,
+      });
+      expect(deps.dexContractRepository.buildSwapTransaction).not.toHaveBeenCalled();
+      expect(deps.transactionStatusRepository.waitForTransaction).not.toHaveBeenCalled();
+    });
+
+    it('keeps the hash when settlement is not awaited', async () => {
+      const held = heldSend('0xswap');
+      const deps = makeDeps({ casperTransactionsRepository: held });
+
+      const { types, result } = await cancelDuringSend(
+        deps,
+        held,
+        startParams({ awaitSettlement: false }),
+      );
+
+      expect(types.slice(-3)).toEqual(['swap:signing', 'swap:sent', 'cancelled']);
+      expect(result).toMatchObject({ status: 'cancelled', swapHash: '0xswap' });
+    });
+
+    it('still reports a failed send as failed, with no sent event', async () => {
+      let reject: (e: Error) => void = () => undefined;
+      const sendDexTransaction = jest.fn(() => new Promise<string>((_, rej) => (reject = rej)));
+      const deps = makeDeps({ casperTransactionsRepository: { sendDexTransaction } });
+
+      const handle = createSwapFlowRunner(deps).start(startParams());
+      const events = firstValueFrom(handle.events$.pipe(toArray()));
+
+      await waitUntil(() => sendDexTransaction.mock.calls.length > 0);
+      handle.cancel();
+      reject(new Error('node refused'));
+
+      const types = (await events).map(e => e.type);
+
+      expect(types).not.toContain('swap:sent');
+      expect(types[types.length - 1]).toBe('failed');
+      expect((await handle.done).status).toBe('failed');
+    });
   });
 
   it('hands the abort signal to the settlement watch and reports its abort as a cancellation', async () => {

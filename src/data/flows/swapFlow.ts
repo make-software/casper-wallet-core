@@ -90,13 +90,13 @@ const submitLeg = async function* (
     return false;
   }
 
+  yield legSentEvent(leg, hash);
+
   if (signal.aborted) {
     yield { type: 'cancelled', leg };
 
     return false;
   }
-
-  yield legSentEvent(leg, hash);
 
   if (!awaitSettlement) {
     return true;
