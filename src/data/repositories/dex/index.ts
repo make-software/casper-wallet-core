@@ -22,6 +22,7 @@ import {
   MAX_DEADLINE,
   MAX_SLIPPAGE,
   MIN_DEADLINE,
+  SwapDecimalsError,
   SwapQuoteType,
 } from '../../../domain';
 import { Args, CLTypeKey, CLTypeUInt8, CLValue, Key, PublicKey, RpcClient } from 'casper-js-sdk';
@@ -34,10 +35,13 @@ import {
   keysToHex,
 } from '../../../utils/casperSdk/dex-contract';
 import {
+  createCep18DecimalsCaches,
   createContractEntryPointCaches,
   getEntryPointAuthorityReason,
+  readCep18Decimals,
   resolvePackageEntryPoint,
 } from '../../../utils/casperSdk/entry-point-type';
+import { getCep18DecimalsRefusal } from '../../dto/common';
 import { createCasperRpcClient } from '../../../utils/casperSdk/rpcClient';
 import {
   calculateMaxAmountWithSlippage,
@@ -74,6 +78,8 @@ export class DexContractRepository implements IDexContractRepository {
   private _verifiedProxyWasm?: Uint8Array;
 
   private _entryPointCache = createContractEntryPointCaches();
+
+  private _decimalsCache = createCep18DecimalsCaches();
 
   async getAllowance(params: {
     network: CasperNetwork;
@@ -155,7 +161,7 @@ export class DexContractRepository implements IDexContractRepository {
 
   /** Direct contract-package call, no WASM proxy. Returns an unsigned transaction or deploy. */
   async buildApprovalTransaction(params: IBuildApprovalParams): Promise<IBuiltDexTransaction> {
-    const { network, publicKey, contractPackageHash, amount, useTransactionV1 } = params;
+    const { network, publicKey, contractPackageHash, amount, decimals, useTransactionV1 } = params;
 
     try {
       const entryPoint = 'approve';
@@ -173,6 +179,15 @@ export class DexContractRepository implements IDexContractRepository {
         network,
         useTransactionV1,
       );
+
+      if (decimals !== undefined) {
+        await this._assertOnChainDecimals(
+          contractPackageHash,
+          decimals,
+          network,
+          'buildApprovalTransaction',
+        );
+      }
 
       if (useTransactionV1) {
         const transaction = createContractPackageCallTransaction({
@@ -203,6 +218,38 @@ export class DexContractRepository implements IDexContractRepository {
       return { kind: 'approve', entryPoint, paymentMotes, deploy };
     } catch (e) {
       this._processError(e, 'buildApprovalTransaction');
+    }
+  }
+
+  private async _assertOnChainDecimals(
+    contractPackageHash: string,
+    apiDecimals: number,
+    network: CasperNetwork,
+    type: 'buildApprovalTransaction' | 'buildSwapTransaction',
+  ): Promise<void> {
+    const packageHex = contractPackageHash.replace('hash-', '');
+    const onChainDecimals = await readCep18Decimals(
+      packageHex,
+      null,
+      this._getClient(network),
+      this._decimalsCache(network),
+      this._log,
+    );
+    const reason = getCep18DecimalsRefusal(apiDecimals, onChainDecimals);
+
+    if (reason) {
+      const error = new SwapDecimalsError(
+        reason,
+        contractPackageHash,
+        apiDecimals,
+        onChainDecimals,
+        type,
+      );
+      this._log?.reportError(
+        error,
+        `Token decimals refused: ${reason} (package ${packageHex}, ${network}, API ${apiDecimals}, on-chain ${onChainDecimals})`,
+      );
+      throw error;
     }
   }
 
@@ -307,6 +354,17 @@ export class DexContractRepository implements IDexContractRepository {
             : 'swap_tokens_for_exact_tokens';
       } else {
         throw new Error('Invalid swap entry point');
+      }
+
+      for (const token of [firstToken, secondToken]) {
+        if (token.id !== CSPR_NATIVE_TOKEN_ID) {
+          await this._assertOnChainDecimals(
+            token.packageHash,
+            token.decimals,
+            network,
+            'buildSwapTransaction',
+          );
+        }
       }
 
       // Block time, not device time: the contract compares the deadline against the chain's

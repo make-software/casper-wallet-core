@@ -253,6 +253,7 @@ const runSwap = async function* (
         publicKey: deps.publicKey,
         contractPackageHash: firstToken.packageHash,
         amount: approvalAmount,
+        decimals: firstToken.decimals,
         useTransactionV1: deps.supportsTransactionV1,
       }),
     );

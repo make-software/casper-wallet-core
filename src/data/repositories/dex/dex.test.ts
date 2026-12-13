@@ -4,6 +4,7 @@ import {
   ApprovalEntryPointError,
   DexError,
   ILogger,
+  SwapDecimalsError,
   TradeContractPackageHash,
   WrappedCsprContractPackageHash,
 } from '../../../domain';
@@ -264,6 +265,135 @@ describe('DexContractRepository', () => {
 
       expect(spy).toHaveBeenCalledWith(expect.objectContaining({ amount: '0' }));
       resolver.mockRestore();
+    });
+  });
+
+  describe('approval on-chain decimals check', () => {
+    const PACKAGE_HEX = 'ab'.repeat(32);
+    const approvalParams = (over: Record<string, unknown> = {}) => ({
+      network: 'mainnet' as const,
+      publicKey: PUBLIC_KEY,
+      contractPackageHash: `hash-${PACKAGE_HEX}`,
+      amount: '1',
+      useTransactionV1: true,
+      ...over,
+    });
+    const setup = (
+      onChain: number | null | Error,
+      type: EntryPointType = EntryPointType.Called,
+    ) => {
+      const log = { reportError: jest.fn() } as unknown as ILogger;
+      const repo = new DexContractRepository(GRPC_URL, DEX_CONFIG, undefined, {}, log);
+      const client = {};
+      jest.spyOn(repo as any, '_getClient').mockReturnValue(client);
+      jest
+        .spyOn(entryPointTypeModule, 'resolvePackageEntryPoint')
+        .mockResolvedValue(resolved(type));
+      const read = jest.spyOn(entryPointTypeModule, 'readCep18Decimals');
+      if (onChain instanceof Error) {
+        read.mockRejectedValue(onChain);
+      } else {
+        read.mockResolvedValue(onChain);
+      }
+
+      return { repo, read, log, client };
+    };
+
+    afterEach(() => jest.restoreAllMocks());
+
+    it('builds when the API and on-chain decimals agree, reading the highest enabled version', async () => {
+      const { repo, read, client } = setup(9);
+
+      const result = await repo.buildApprovalTransaction(approvalParams({ decimals: 9 }));
+
+      expect(result.kind).toBe('approve');
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(read).toHaveBeenCalledWith(
+        PACKAGE_HEX,
+        null,
+        client,
+        expect.anything(),
+        expect.anything(),
+      );
+    });
+
+    it('refuses and reports when the decimals differ', async () => {
+      const { repo, log } = setup(9);
+
+      const rejection = repo.buildApprovalTransaction(approvalParams({ decimals: 10 }));
+
+      await expect(rejection).rejects.toBeInstanceOf(SwapDecimalsError);
+      await expect(rejection).rejects.toMatchObject({
+        reason: 'decimalsMismatch',
+        type: 'buildApprovalTransaction',
+        contractPackageHash: `hash-${PACKAGE_HEX}`,
+        apiDecimals: 10,
+        onChainDecimals: 9,
+      });
+      expect(log.reportError).toHaveBeenCalledWith(
+        expect.any(SwapDecimalsError),
+        expect.stringContaining(PACKAGE_HEX),
+      );
+      expect(log.reportError).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.stringMatching(/mainnet.*10.*9/),
+      );
+    });
+
+    it('refuses with unverifiedDecimals when the read gives null', async () => {
+      const { repo, log } = setup(null);
+
+      await expect(
+        repo.buildApprovalTransaction(approvalParams({ decimals: 9 })),
+      ).rejects.toMatchObject({
+        reason: 'unverifiedDecimals',
+        onChainDecimals: null,
+      });
+      expect(log.reportError).toHaveBeenCalledWith(
+        expect.any(SwapDecimalsError),
+        expect.stringContaining(PACKAGE_HEX),
+      );
+    });
+
+    it('does not read when no decimals are passed', async () => {
+      const { repo, read } = setup(9);
+
+      await expect(repo.buildApprovalTransaction(approvalParams())).resolves.toMatchObject({
+        kind: 'approve',
+      });
+      expect(read).not.toHaveBeenCalled();
+    });
+
+    it('does not read for a revoke', async () => {
+      const { repo, read } = setup(9);
+
+      await repo.buildRevokeApprovalTransaction({
+        network: 'mainnet',
+        publicKey: PUBLIC_KEY,
+        contractPackageHash: `hash-${PACKAGE_HEX}`,
+        useTransactionV1: true,
+      });
+
+      expect(read).not.toHaveBeenCalled();
+    });
+
+    it('refuses on the entry point before reading decimals', async () => {
+      const { repo, read } = setup(9, EntryPointType.Caller);
+
+      await expect(
+        repo.buildApprovalTransaction(approvalParams({ decimals: 10 })),
+      ).rejects.toBeInstanceOf(ApprovalEntryPointError);
+      expect(read).not.toHaveBeenCalled();
+    });
+
+    it('fails with a plain DexError when the node is unreachable', async () => {
+      const { repo } = setup(new Error('network down'));
+
+      const rejection = repo.buildApprovalTransaction(approvalParams({ decimals: 9 }));
+
+      await expect(rejection).rejects.toBeInstanceOf(DexError);
+      await expect(rejection).rejects.not.toBeInstanceOf(SwapDecimalsError);
+      await expect(rejection).rejects.toMatchObject({ type: 'buildApprovalTransaction' });
     });
   });
 

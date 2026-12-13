@@ -16,6 +16,7 @@ import { SwapQuoteType } from '../../domain/swap';
 import { LedgerError, LedgerEventStatus } from '../../domain/ledger';
 import type { ILedgerEvent } from '../../domain/ledger';
 import type { IDexTokenWithAmount } from '../../domain/swap';
+import { SwapDecimalsError } from '../../domain/dex';
 import type { ISwapFlowDeps } from './swapFlow';
 
 const token = (id: string): IDexTokenWithAmount =>
@@ -126,6 +127,44 @@ describe('createSwapFlowRunner', () => {
       'swap:sent',
       'swap:confirmed',
     ]);
+  });
+
+  it('passes the first token decimals to the approval build', async () => {
+    const buildApprovalTransaction = jest.fn().mockResolvedValue(BUILT_APPROVAL);
+    const deps = makeDeps({
+      dexContractRepository: stubDexContractRepository({
+        checkApprovalRequired: jest.fn().mockResolvedValue(true),
+        buildApprovalTransaction,
+        buildSwapTransaction: jest.fn().mockResolvedValue(BUILT_SWAP),
+      }),
+    });
+
+    await collect(deps);
+
+    expect(buildApprovalTransaction).toHaveBeenCalledWith(expect.objectContaining({ decimals: 9 }));
+  });
+
+  it('ends with a failed approval leg and builds no swap when the approval is refused', async () => {
+    const error = new SwapDecimalsError(
+      'decimalsMismatch',
+      'cep18-in-hash',
+      9,
+      6,
+      'buildApprovalTransaction',
+    );
+    const buildSwapTransaction = jest.fn().mockResolvedValue(BUILT_SWAP);
+    const deps = makeDeps({
+      dexContractRepository: stubDexContractRepository({
+        checkApprovalRequired: jest.fn().mockResolvedValue(true),
+        buildApprovalTransaction: jest.fn().mockRejectedValue(error),
+        buildSwapTransaction,
+      }),
+    });
+
+    const { events } = await collect(deps);
+
+    expect(events[events.length - 1]).toEqual({ type: 'failed', leg: 'approval', error });
+    expect(buildSwapTransaction).not.toHaveBeenCalled();
   });
 
   it('does not build the swap until the approval has settled on chain', async () => {

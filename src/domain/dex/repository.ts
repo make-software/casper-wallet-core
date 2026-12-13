@@ -56,10 +56,12 @@ export interface IBuildApprovalParams {
   publicKey: string;
   contractPackageHash: string;
   amount: string; // raw motes/base units to approve
+  /** The token's API `decimals` that `amount` was scaled with; when given, the build refuses unless the chain agrees. */
+  decimals?: number;
   useTransactionV1: boolean;
 }
 
-export type IBuildRevokeApprovalParams = Omit<IBuildApprovalParams, 'amount'>;
+export type IBuildRevokeApprovalParams = Omit<IBuildApprovalParams, 'amount' | 'decimals'>;
 
 export interface IBuildSwapParams {
   network: CasperNetwork;
