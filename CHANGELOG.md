@@ -12,13 +12,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `FallbackDeployMismatchError` (`CasperTransactionsError`, type `'signature'`, `field` names
   the first difference). The Ledger service throws it from `getSignedTransaction` when the
-  fallback Deploy does not match the TransactionV1, before the device is asked to sign. A
-  fallback whose hashes do not match its body fails as `'hash'`; a session or payment setting more
-  than one variant fails as `'target'` or `'payment'`.
+  fallback Deploy does not match the TransactionV1, before the device is asked to sign. The check
+  reads the signed bytes, not the `Transaction` wrapper's copied fields. A transaction or fallback
+  whose hashes do not match its body fails as `'hash'`; a session or payment setting more than one
+  variant fails as `'target'` or `'payment'`; a V1 scheduled for later fails as `'scheduling'`, and
+  a stored V1 not on VM1 as `'target'`. A Deploy cannot pin a protocol major, so pass a fallback
+  only when the contract version alone resolves to the same contract.
 - `getNftTransferEntryPoint(standard)`: `transfer_from` for CEP-95, else `transfer`.
 - `ICasperLedgerServiceOptions.onCallbackError(e)`: receives what a `supportsTransactionV1Cb`
   threw or rejected with. Signing no longer leaves that rejection unhandled; the signature is
-  returned either way.
+  returned either way, even if `onCallbackError` itself throws.
 
 ### Changed
 
@@ -31,11 +34,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   without one on every API version.
 - Ledger: an account index must be an integer in [0, 2^31) (`InvalidIndex` otherwise);
   `signMessage` checks the device key at the index like `signTransaction` (`MsgSignatureFailed`
-  on a mismatch), and both compare keys case-insensitively; the app major is read from the
+  on a mismatch), so it now needs `account.publicKey`, and both compare keys case-insensitively; the app major is read from the
   whole first version segment, so `10.x` apps take the TransactionV1 path; a signature that is
   not 64 bytes (65 with the V byte) fails; `getSignedTransaction` verifies the signed
   transaction and fails with `SignatureFailed` if it does not verify (the event's `error` names
-  the cause).
+  the cause), leaving no approval on the transaction it was given.
 
 ## [Unreleased] — Hardening: unknown amounts, unknown networks, digest and date input
 
