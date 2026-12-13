@@ -29,8 +29,8 @@ const UPPER_BOUND_DATE_FIELDS = new Set(['validbefore', 'deadline', 'sigdeadline
 /** Unix values at/above this are already milliseconds; below are seconds. */
 const MS_THRESHOLD = 1e12;
 
-// Permit2 reads these as seconds, so the millisecond heuristic must not apply to them.
-const SECONDS_ONLY_DATE_FIELDS = new Set(['sigdeadline', 'expiration']);
+// Fields always read as seconds, so the millisecond heuristic must not apply to them.
+const SECONDS_ONLY_DATE_FIELDS = new Set(['validafter', 'sigdeadline', 'expiration']);
 
 // The flat types whose top-level amount is denominated in the domain contract's own token.
 const DOMAIN_TOKEN_PRIMARY_TYPES = new Set([

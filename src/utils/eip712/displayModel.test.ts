@@ -1035,15 +1035,30 @@ describe('buildTypedDataEIP712DisplayModel — flat upper-bound dates', () => {
     expect(row).toMatchObject({ presentation: 'number', displayValue: ms });
   });
 
-  it('keeps the millisecond guess for a lower bound', () => {
-    const ms = '1793612672000';
+  it('reads a lower bound >= 1e12 as seconds', () => {
+    const value = '1793612672000';
     const row = buildTypedDataEIP712DisplayModel({
       domain: { chain_name: 'casper' },
       types: { T: [{ name: 'validAfter', type: 'uint256' }] },
       primaryType: 'T',
-      message: { validAfter: ms },
+      message: { validAfter: value },
     }).messageRows[0];
-    expect(row.displayValue).toBe(formatEip712Date(ms));
+    expect(row).toMatchObject({
+      presentation: 'date',
+      displayValue: formatEip712Date(value, 'seconds'),
+    });
+    expect(row.displayValue).not.toBe(formatEip712Date(value));
+  });
+
+  it('shows a lower bound past the date range as the raw number', () => {
+    const value = '8640000000001';
+    const row = buildTypedDataEIP712DisplayModel({
+      domain: { chain_name: 'casper' },
+      types: { T: [{ name: 'validAfter', type: 'uint256' }] },
+      primaryType: 'T',
+      message: { validAfter: value },
+    }).messageRows[0];
+    expect(row).toMatchObject({ presentation: 'number', displayValue: value });
   });
 });
 
