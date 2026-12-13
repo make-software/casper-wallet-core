@@ -94,7 +94,8 @@ export const makeCep18TransferDeploy = ({
 
 /**
  * A TransactionV1 package call on a 2.x network, else the {@link makeCep18TransferDeploy} Deploy.
- * Without a version it equals casper-js-sdk 5.3.1's `makeCep18TransferTransaction`.
+ * Without a version it equals casper-js-sdk 5.3.1's `makeCep18TransferTransaction`, except that
+ * the non-2.x Deploy also carries `gasPrice`.
  */
 export const makeCep18TransferTransaction = ({
   contractPackageHash,

@@ -646,9 +646,30 @@ describe('one parameter set', () => {
     });
 
     it('gives both forms one timestamp when none is passed', () => {
-      const { transaction, fallbackDeploy } = build({ timestamp: undefined }, '2.0.0');
+      const RealDate = Date;
+      let tick = 0;
+      class TickingDate extends RealDate {
+        constructor(...args: ConstructorParameters<DateConstructor> | []) {
+          if (args.length === 0) {
+            super(RealDate.now() + tick++);
+          } else {
+            super(...(args as ConstructorParameters<DateConstructor>));
+          }
+        }
 
-      expect(transaction.timestamp).toEqual(Transaction.fromDeploy(fallbackDeploy).timestamp);
+        static override now() {
+          return RealDate.now() + tick++;
+        }
+      }
+      global.Date = TickingDate as DateConstructor;
+
+      try {
+        const { transaction, fallbackDeploy } = build({ timestamp: undefined }, '2.0.0');
+
+        expect(transaction.timestamp).toEqual(Transaction.fromDeploy(fallbackDeploy).timestamp);
+      } finally {
+        global.Date = RealDate;
+      }
     });
   });
 
