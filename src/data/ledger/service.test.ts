@@ -426,6 +426,27 @@ describe('fallback check and validation in getSignedTransaction', () => {
       message: expect.stringMatching(/Signed transaction does not verify: \w/),
     });
   });
+
+  it('leaves no approval on a transaction whose signature does not verify', async () => {
+    const tx = realPair().transaction;
+    const { service } = await connectService(makeFakeApp());
+
+    await expect(service.getSignedTransaction(tx, ACCOUNT)).rejects.toBeDefined();
+
+    expect(tx.getTransactionV1()!.approvals).toHaveLength(0);
+  });
+
+  it('leaves no approval on a fallback whose signature does not verify', async () => {
+    const pair = realPair();
+    const fallback = Transaction.fromDeploy(pair.fallbackDeploy);
+    const { service } = await connectService(makeFakeApp(oldApp));
+
+    await expect(
+      service.getSignedTransaction(pair.transaction, ACCOUNT, fallback),
+    ).rejects.toBeDefined();
+
+    expect(fallback.getDeploy()!.approvals).toHaveLength(0);
+  });
 });
 
 describe('CasperLedgerService', () => {
@@ -487,6 +508,39 @@ describe('CasperLedgerService', () => {
         expect(onCallbackError).toHaveBeenCalledWith(
           expect.objectContaining({ message: 'persist failed' }),
         );
+      },
+    );
+
+    it.each([
+      ['rejects', () => Promise.reject(new Error('persist failed'))],
+      [
+        'throws',
+        () => {
+          throw new Error('persist failed');
+        },
+      ],
+    ])(
+      'keeps the signature when supportsTransactionV1Cb %s and onCallbackError throws',
+      async (_how, impl) => {
+        const unhandled = jest.fn();
+        process.on('unhandledRejection', unhandled);
+
+        try {
+          const { service } = await connectService(makeFakeApp(), {
+            onCallbackError: () => {
+              throw new Error('report failed');
+            },
+          });
+
+          const resp = await service.signTransaction(makeTx(), ACCOUNT, jest.fn(impl));
+          await flushMicrotasks();
+          await new Promise(resolve => setImmediate(resolve));
+
+          expect(resp.signature).toHaveLength(64);
+          expect(unhandled).not.toHaveBeenCalled();
+        } finally {
+          process.off('unhandledRejection', unhandled);
+        }
       },
     );
 

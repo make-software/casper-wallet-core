@@ -540,12 +540,7 @@ export class CasperLedgerService implements ICasperLedgerService {
     if (appSupportsTransactionV1) {
       const resp = await this.signTransaction(tx, account, supportsTransactionV1Cb);
 
-      tx.setSignature(
-        HexBytes.fromHex(resp.prefixedSignatureHex).bytes,
-        PublicKey.fromHex(account.publicKey),
-      );
-
-      this.#assertSignedTransactionVerifies(tx, account.publicKey);
+      this.#attachVerifiedSignature(tx, resp.prefixedSignatureHex, account.publicKey);
 
       return tx;
     } else {
@@ -561,12 +556,11 @@ export class CasperLedgerService implements ICasperLedgerService {
         supportsTransactionV1Cb,
       );
 
-      fallbackTxFromDeploy.setSignature(
-        HexBytes.fromHex(resp.prefixedSignatureHex).bytes,
-        PublicKey.fromHex(account.publicKey),
+      this.#attachVerifiedSignature(
+        fallbackTxFromDeploy,
+        resp.prefixedSignatureHex,
+        account.publicKey,
       );
-
-      this.#assertSignedTransactionVerifies(fallbackTxFromDeploy, account.publicKey);
 
       return fallbackTxFromDeploy;
     }
@@ -577,7 +571,13 @@ export class CasperLedgerService implements ICasperLedgerService {
     publicKey: string,
     supports: boolean,
   ): void {
-    const report = (e: unknown) => this.#options.onCallbackError?.(e);
+    const report = (e: unknown) => {
+      try {
+        this.#options.onCallbackError?.(e);
+      } catch {
+        // The hook's own failure must not cost a signature the device already produced.
+      }
+    };
 
     try {
       Promise.resolve(callback?.(publicKey, supports)).catch(report);
@@ -586,10 +586,13 @@ export class CasperLedgerService implements ICasperLedgerService {
     }
   }
 
-  #assertSignedTransactionVerifies(signed: Transaction, publicKey: string): void {
+  #attachVerifiedSignature(signed: Transaction, prefixedSignatureHex: string, publicKey: string) {
+    signed.setSignature(HexBytes.fromHex(prefixedSignatureHex).bytes, PublicKey.fromHex(publicKey));
+
     try {
       signed.validate();
     } catch (e) {
+      (signed.getDeploy() ?? signed.getTransactionV1())?.approvals.pop();
       this.#processError({
         status: LedgerEventStatus.SignatureFailed,
         error: `Signed transaction does not verify: ${e instanceof Error ? e.message : String(e)}`,
