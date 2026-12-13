@@ -194,14 +194,14 @@ async function rpc<T>(call: () => Promise<T>): Promise<T> {
 }
 
 /** A JSON-RPC error carries its negative code in `statusCode`; an HTTP status is positive. */
-function nullUnlessUnreachable(e: unknown, log?: ILogger): null {
+function nullUnlessUnreachable(e: unknown, log?: ILogger, what = 'Entry point type'): null {
   if (HttpError.isHttpError(e)) {
     if (e.statusCode > 0) {
       throw e;
     }
 
     if (!ABSENT_CODES.has(e.statusCode)) {
-      log?.reportError(e, `Entry point type could not be read: JSON-RPC error ${e.statusCode}`);
+      log?.reportError(e, `${what} could not be read: JSON-RPC error ${e.statusCode}`);
     }
 
     return null;
@@ -216,7 +216,7 @@ function nullUnlessUnreachable(e: unknown, log?: ILogger): null {
     throw e;
   }
 
-  log?.reportError(e, 'Entry point type could not be read');
+  log?.reportError(e, `${what} could not be read`);
 
   return null;
 }
@@ -298,11 +298,12 @@ async function queryOrNull(
   key: string,
   path: string[] = [],
   log?: ILogger,
+  what?: string,
 ): Promise<QueryGlobalStateResult | null> {
   try {
     return await rpc(() => rpcClient.queryLatestGlobalState(key, path));
   } catch (e) {
-    return nullUnlessUnreachable(e, log);
+    return nullUnlessUnreachable(e, log, what);
   }
 }
 
@@ -355,15 +356,18 @@ async function readPackage(
   hashHex: string,
   rpcClient: RpcClient,
   log?: ILogger,
+  what?: string,
 ): Promise<IPackage | null> {
-  const legacy = fromContractPackage(await queryOrNull(rpcClient, `hash-${hashHex}`, [], log));
+  const legacy = fromContractPackage(
+    await queryOrNull(rpcClient, `hash-${hashHex}`, [], log, what),
+  );
 
   if (legacy) {
     return legacy;
   }
 
-  const json = (await queryOrNull(rpcClient, `package-${hashHex}`, [], log))?.rawJSON?.stored_value
-    ?.SmartContract;
+  const json = (await queryOrNull(rpcClient, `package-${hashHex}`, [], log, what))?.rawJSON
+    ?.stored_value?.SmartContract;
 
   return json ? fromSmartContractJson(json) : null;
 }
@@ -547,8 +551,10 @@ export async function readCep18Decimals(
   cache?: Cep18DecimalsCache,
   log?: ILogger,
 ): Promise<number | null> {
+  const what = `CEP-18 decimals of package ${contractPackageHash}`;
+
   try {
-    const pkg = await readPackage(contractPackageHash, rpcClient, log);
+    const pkg = await readPackage(contractPackageHash, rpcClient, log, what);
     const picked =
       pkg &&
       pickVersion(
@@ -581,14 +587,15 @@ export async function readCep18Decimals(
                 EntityAddr.fromPrefixedString(`entity-contract-${picked.addrHex}`),
               ),
             ),
-          ).catch(e => nullUnlessUnreachable(e, log))
+          ).catch(e => nullUnlessUnreachable(e, log, what))
         )?.entity?.addressableEntity?.namedKeys
-      : (await queryOrNull(rpcClient, `hash-${picked.addrHex}`, [], log))?.storedValue.contract
-          ?.namedKeys;
+      : (await queryOrNull(rpcClient, `hash-${picked.addrHex}`, [], log, what))?.storedValue
+          .contract?.namedKeys;
     const key = namedKeys?.find(k => k.name === 'decimals')?.key;
     const u8 =
       key &&
-      (await queryOrNull(rpcClient, key.toPrefixedString(), [], log))?.storedValue.clValue?.ui8;
+      (await queryOrNull(rpcClient, key.toPrefixedString(), [], log, what))?.storedValue.clValue
+        ?.ui8;
     const decimals = u8 ? Number(u8.getValue()) : null;
 
     if (decimals !== null) {
@@ -597,6 +604,6 @@ export async function readCep18Decimals(
 
     return decimals;
   } catch (e) {
-    return nullUnlessUnreachable(e, log);
+    return nullUnlessUnreachable(e, log, what);
   }
 }

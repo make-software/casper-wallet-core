@@ -1382,4 +1382,55 @@ describe('readCep18Decimals', () => {
       readCep18Decimals(PACKAGE, null, fakeNode(tokenState()).client, cache),
     ).resolves.toBe(9);
   });
+
+  it('caches per contract version, so another version of the package is read afresh', async () => {
+    const node = fakeNode(tokenState());
+    const cache = createCep18DecimalsCaches()('testnet');
+    const version = { contractVersion: 1, protocolVersionMajor: 2 };
+
+    await expect(readCep18Decimals(PACKAGE, null, node.client, cache)).resolves.toBe(9);
+    await expect(readCep18Decimals(PACKAGE, version, node.client, cache)).resolves.toBe(6);
+  });
+
+  it('rejects when the entity read is lost in transit, and does not cache', async () => {
+    const error = new Error(`${ErrProcessHttpRequest.message}, details: fetch failed`);
+    const cache = createCep18DecimalsCaches()('testnet');
+    const node = fakeNode(
+      {
+        [at(`package-${AE_PACKAGE}`)]: smartContract(),
+        [entityAt(E2)]: addressableEntity([], [DECIMALS_KEY]),
+        [at(DECIMALS_UREF)]: u8(18),
+      },
+      { entityError: error },
+    );
+
+    await expect(readCep18Decimals(AE_PACKAGE, null, node.client, cache)).rejects.toBe(error);
+    expect(cache.size).toBe(0);
+  });
+
+  it('reports a failed read as a decimals read of its package', async () => {
+    const log = newLog();
+    const node = fakeNode(tokenState(), {
+      failOn: { [DECIMALS_UREF]: new HttpError(-32000, new Error('x')) },
+    });
+
+    await expect(readCep18Decimals(PACKAGE, null, node.client, undefined, log)).resolves.toBeNull();
+    expect(log.reportError).toHaveBeenCalledTimes(1);
+    expect(log.reportError).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.stringMatching(new RegExp(`decimals.*${PACKAGE}`)),
+    );
+  });
+
+  it('reports an unexpected exception as a decimals read of its package', async () => {
+    const node = fakeNode({ [at(`package-${PACKAGE}`)]: { SmartContract: { versions: null } } });
+    const log = newLog();
+
+    await readCep18Decimals(PACKAGE, null, node.client, undefined, log);
+
+    expect(log.reportError).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.stringMatching(new RegExp(`decimals.*${PACKAGE}`)),
+    );
+  });
 });
