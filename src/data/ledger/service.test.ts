@@ -13,6 +13,7 @@ import {
 } from '../../domain';
 
 jest.mock('../../utils/common', () => ({
+  ...jest.requireActual('../../utils/common'),
   delay: jest.fn().mockResolvedValue(undefined),
 }));
 
@@ -131,6 +132,138 @@ const makeTx = (over: { hash?: string; deploy?: unknown; bytes?: number[] } = {}
 const makeDeploy = (over: { isModuleBytes?: boolean; bytes?: number[] } = {}) => ({
   session: { isModuleBytes: () => over.isModuleBytes ?? false },
   toBytes: () => new Uint8Array(over.bytes ?? [0x0a, 0x0b]),
+});
+
+describe('account index range', () => {
+  const invalid = [1.5, null, -1, 2 ** 31];
+
+  it.each(invalid)('signTransaction rejects index %p before the device', async index => {
+    const app = makeFakeApp();
+    const { service } = await connectService(app);
+
+    await expect(
+      service.signTransaction(makeTx(), { publicKey: ACCOUNT.publicKey, index: index as number }),
+    ).rejects.toMatchObject({ message: expect.stringContaining(LedgerEventStatus.InvalidIndex) });
+    expect(app.getAddressAndPubKey).not.toHaveBeenCalled();
+    expect(app.sign).not.toHaveBeenCalled();
+  });
+
+  it.each([1.5, null])('signMessage rejects index %p', async index => {
+    const app = makeFakeApp();
+    const { service } = await connectService(app);
+
+    await expect(
+      service.signMessage('hi', { publicKey: ACCOUNT.publicKey, index: index as number }),
+    ).rejects.toMatchObject({ message: expect.stringContaining(LedgerEventStatus.InvalidIndex) });
+    expect(app.signMessage).not.toHaveBeenCalled();
+  });
+
+  it.each([1.5, null])('getSignedTransaction rejects index %p', async index => {
+    const app = makeFakeApp();
+    const { service } = await connectService(app);
+
+    await expect(
+      service.getSignedTransaction(makeTx(), {
+        publicKey: ACCOUNT.publicKey,
+        index: index as number,
+      }),
+    ).rejects.toMatchObject({ message: expect.stringContaining(LedgerEventStatus.InvalidIndex) });
+    expect(app.sign).not.toHaveBeenCalled();
+  });
+
+  it('accepts the largest non-hardened index', async () => {
+    const app = makeFakeApp();
+    const { service } = await connectService(app);
+
+    await service.signTransaction(makeTx(), { publicKey: ACCOUNT.publicKey, index: 2 ** 31 - 1 });
+
+    expect(app.getAddressAndPubKey).toHaveBeenCalledWith("m/44'/506'/0'/0/2147483647");
+  });
+});
+
+describe('message pre-flight', () => {
+  it('rejects a mismatched device key with MsgSignatureFailed before the prompt', async () => {
+    const app = makeFakeApp({
+      getAddressAndPubKey: jest.fn(async () => ({
+        returnCode: 0x9000,
+        publicKey: Buffer.alloc(33, 0xff),
+      })),
+    });
+    const { service } = await connectService(app);
+
+    await expect(service.signMessage('hi', ACCOUNT)).rejects.toMatchObject({
+      message: expect.stringContaining(LedgerEventStatus.MsgSignatureFailed),
+    });
+    await expect(service.signMessage('hi', ACCOUNT)).rejects.toMatchObject({
+      message: expect.stringContaining(
+        'Signing key not found on Ledger device. Signature process failed',
+      ),
+    });
+    expect(app.signMessage).not.toHaveBeenCalled();
+  });
+
+  it('reads the device key at the account path before signing', async () => {
+    const app = makeFakeApp();
+    const { service } = await connectService(app);
+
+    await service.signMessage('hi', ACCOUNT);
+
+    expect(app.getAddressAndPubKey).toHaveBeenCalledWith("m/44'/506'/0'/0/0");
+    expect(app.getAddressAndPubKey.mock.invocationCallOrder[0]).toBeLessThan(
+      app.signMessage.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('matches the device key case-insensitively', async () => {
+    const app = makeFakeApp();
+    const { service } = await connectService(app);
+    const upper = { ...ACCOUNT, publicKey: ACCOUNT.publicKey.toUpperCase() };
+
+    await expect(service.signMessage('hi', upper)).resolves.toBeDefined();
+    await expect(service.signTransaction(makeTx(), upper)).resolves.toBeDefined();
+  });
+});
+
+describe('app version parsing', () => {
+  it('treats 10.0.0 as a TransactionV1-capable app', async () => {
+    const app = makeFakeApp({
+      getAppInfo: jest.fn(async () => ({ ...okAppInfo, appVersion: '10.0.0' })),
+    });
+    const { service } = await connectService(app);
+    const tx = makeTx();
+    const cb = jest.fn();
+
+    await service.signTransaction(tx, ACCOUNT, cb);
+
+    expect(app.sign).toHaveBeenCalledWith(expect.any(String), Buffer.from(tx.toBytes()));
+    expect(cb).toHaveBeenCalledWith(ACCOUNT.publicKey, true);
+  });
+
+  it('treats 2.9.9 as an old app', async () => {
+    const app = makeFakeApp({
+      getAppInfo: jest.fn(async () => ({ ...okAppInfo, appVersion: '2.9.9' })),
+    });
+    const { service } = await connectService(app);
+    const deploy = makeDeploy();
+    const cb = jest.fn();
+
+    await service.signTransaction(makeTx({ deploy }), ACCOUNT, cb);
+
+    expect(app.sign).toHaveBeenCalledWith(expect.any(String), Buffer.from(deploy.toBytes()));
+    expect(cb).toHaveBeenCalledWith(ACCOUNT.publicKey, false);
+  });
+
+  it('getSignedTransaction signs the V1 transaction on 10.0.0', async () => {
+    const app = makeFakeApp({
+      getAppInfo: jest.fn(async () => ({ ...okAppInfo, appVersion: '10.0.0' })),
+    });
+    const { service } = await connectService(app);
+    const tx = makeTx();
+
+    const signed = await service.getSignedTransaction(tx, ACCOUNT);
+
+    expect(signed).toBe(tx);
+  });
 });
 
 describe('CasperLedgerService', () => {
