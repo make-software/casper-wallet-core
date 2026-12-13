@@ -448,6 +448,71 @@ describe('createSwapFlowRunner', () => {
     });
   });
 
+  describe('cancel while the leg is being built', () => {
+    const heldBuild = <T>(built: T) => {
+      let release: () => void = () => undefined;
+      const build = jest.fn(() => new Promise<T>(resolve => (release = () => resolve(built))));
+
+      return { build, release: () => release() };
+    };
+
+    it('never sends the swap', async () => {
+      const held = heldBuild(BUILT_SWAP);
+      const deps = makeDeps({
+        dexContractRepository: stubDexContractRepository({
+          checkApprovalRequired: jest.fn().mockResolvedValue(false),
+          buildSwapTransaction: held.build,
+        }),
+      });
+
+      const handle = createSwapFlowRunner(deps).start(startParams());
+      const events = firstValueFrom(handle.events$.pipe(toArray()));
+
+      await waitUntil(() => held.build.mock.calls.length > 0);
+      handle.cancel();
+      held.release();
+
+      expect((await events).map(e => e.type)).toEqual([
+        'approval:checking',
+        'approval:not-required',
+        'swap:signing',
+        'cancelled',
+      ]);
+      expect(await handle.done).toEqual({
+        status: 'cancelled',
+        approvalHash: undefined,
+        swapHash: undefined,
+      });
+      expect(deps.casperTransactionsRepository.sendDexTransaction).not.toHaveBeenCalled();
+    });
+
+    it('never sends the approval', async () => {
+      const held = heldBuild(BUILT_APPROVAL);
+      const deps = makeDeps({
+        dexContractRepository: stubDexContractRepository({
+          checkApprovalRequired: jest.fn().mockResolvedValue(true),
+          buildApprovalTransaction: held.build,
+          buildSwapTransaction: jest.fn().mockResolvedValue(BUILT_SWAP),
+        }),
+      });
+
+      const handle = createSwapFlowRunner(deps).start(startParams());
+      const events = firstValueFrom(handle.events$.pipe(toArray()));
+
+      await waitUntil(() => held.build.mock.calls.length > 0);
+      handle.cancel();
+      held.release();
+
+      expect((await events).map(e => e.type)).toEqual([
+        'approval:checking',
+        'approval:signing',
+        'cancelled',
+      ]);
+      expect(deps.casperTransactionsRepository.sendDexTransaction).not.toHaveBeenCalled();
+      expect(deps.dexContractRepository.buildSwapTransaction).not.toHaveBeenCalled();
+    });
+  });
+
   it('hands the abort signal to the settlement watch and reports its abort as a cancellation', async () => {
     const waitForTransaction = jest.fn(
       ({ signal }: { signal?: AbortSignal }) =>
