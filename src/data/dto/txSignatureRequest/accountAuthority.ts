@@ -2,6 +2,7 @@ import { EntryPointType, Transaction } from 'casper-js-sdk';
 
 import { ITxSignatureRequestAccountAuthority, ITxSignatureRequestPayment } from '../../../domain';
 import { Maybe } from '../../../typings';
+import { getEntryPointAuthorityReason } from '../../../utils/casperSdk/entry-point-type';
 
 /** Account authority of `tx` from its payment and its stored target's entry point type. */
 export function getTxSignatureRequestAccountAuthority(
@@ -9,6 +10,7 @@ export function getTxSignatureRequestAccountAuthority(
   payment: ITxSignatureRequestPayment,
   targetEntryPointType: Maybe<EntryPointType>,
   isKnownContractCall: boolean,
+  targetIsUpgradable: boolean,
 ): ITxSignatureRequestAccountAuthority[] {
   const reasons: ITxSignatureRequestAccountAuthority[] = [];
 
@@ -17,13 +19,12 @@ export function getTxSignatureRequestAccountAuthority(
   }
 
   if (tx.target.stored && !isKnownContractCall) {
-    if (
-      targetEntryPointType === EntryPointType.Caller ||
-      targetEntryPointType === EntryPointType.Session
-    ) {
-      reasons.push('callerEntryPoint');
-    } else if (targetEntryPointType == null) {
-      reasons.push('unverifiedEntryPoint');
+    const reason = getEntryPointAuthorityReason(targetEntryPointType);
+
+    if (reason) {
+      reasons.push(reason);
+    } else if (targetIsUpgradable) {
+      reasons.push('upgradableTarget');
     }
   }
 

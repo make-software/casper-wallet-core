@@ -7,16 +7,47 @@ import { AccountInfoRepository } from '../accountInfo';
 import { TokensRepository } from '../tokens';
 import { ContractPackageRepository } from '../contractPackage';
 import { createMockHttpProvider } from '../../../__test-utils__';
-import { CasperWalletApiByEnvUrl, CasperWalletApiByNetworkUrl, GrpcUrl } from '../../../domain';
+import {
+  CasperWalletApiByEnvUrl,
+  CasperWalletApiByNetworkUrl,
+  CSPR_API_PROXY_HEADERS,
+  GrpcUrl,
+  ILogger,
+} from '../../../domain';
 import * as dtoModule from '../../dto/txSignatureRequest/TxSignatureRequestDto';
 import * as entryPointTypeModule from '../../../utils/casperSdk/entry-point-type';
+
+const mockHttpHandlerCtor = jest.fn();
+const mockSetReferrer = jest.fn();
+const mockSetCustomHeaders = jest.fn();
+const mockRpcClientCtor = jest.fn();
+const mockRpcClientInstances: unknown[] = [];
+
+jest.mock('casper-js-sdk', () => ({
+  ...jest.requireActual('casper-js-sdk'),
+  HttpHandler: class {
+    constructor(...args: unknown[]) {
+      mockHttpHandlerCtor(...args);
+    }
+    setReferrer = mockSetReferrer;
+    setCustomHeaders = mockSetCustomHeaders;
+  },
+  RpcClient: class {
+    constructor(...args: unknown[]) {
+      mockRpcClientCtor(...args);
+      mockRpcClientInstances.push(this);
+    }
+    getAccountInfo = jest.fn().mockRejectedValue(new Error('offline'));
+    getStateItem = jest.fn().mockRejectedValue(new Error('offline'));
+  },
+}));
 
 const FIXTURES = path.resolve(__dirname, '../../../__fixtures__/transactions');
 const fixture = (name: 'unknown-contract' | 'cspr-native-transfer') =>
   JSON.parse(fs.readFileSync(`${FIXTURES}/${name}.json`, 'utf8'));
 const SIGNING_KEY = JSON.parse(fs.readFileSync(`${FIXTURES}/index.json`, 'utf8')).signingKey;
 
-const buildRepo = () => {
+const buildRepo = (httpAuthorizationHeader?: string, log?: ILogger) => {
   const http = createMockHttpProvider();
   return new TxSignatureRequestRepository(
     http,
@@ -25,6 +56,8 @@ const buildRepo = () => {
     new ContractPackageRepository(http, CasperWalletApiByNetworkUrl),
     CasperWalletApiByEnvUrl,
     GrpcUrl,
+    httpAuthorizationHeader,
+    log,
   );
 };
 
@@ -39,6 +72,7 @@ const spyOnDto = () => {
 
 describe('TxSignatureRequestRepository — account authority', () => {
   beforeEach(() => {
+    jest.clearAllMocks();
     jest.spyOn(global, 'fetch').mockRejectedValue(new Error('offline'));
   });
 
@@ -53,7 +87,9 @@ describe('TxSignatureRequestRepository — account authority', () => {
   ])('passes a resolved %s entry point to the request', async (resolved, expected) => {
     const resolver = jest
       .spyOn(entryPointTypeModule, 'resolveTxTargetEntryPoint')
-      .mockResolvedValue(resolved && { entryPointType: resolved, packageVersion: null });
+      .mockResolvedValue(
+        resolved && { entryPointType: resolved, packageVersion: null, upgradable: false },
+      );
 
     const request = await buildRepo().prepareSignatureRequest({
       transactionJson: fixture('unknown-contract'),
@@ -68,7 +104,11 @@ describe('TxSignatureRequestRepository — account authority', () => {
   it('reuses one entry point cache across requests on a network', async () => {
     const resolver = jest
       .spyOn(entryPointTypeModule, 'resolveTxTargetEntryPoint')
-      .mockResolvedValue({ entryPointType: EntryPointType.Called, packageVersion: null });
+      .mockResolvedValue({
+        entryPointType: EntryPointType.Called,
+        packageVersion: null,
+        upgradable: false,
+      });
     const repo = buildRepo();
 
     for (let i = 0; i < 2; i++) {
@@ -104,6 +144,7 @@ describe('TxSignatureRequestRepository — account authority', () => {
       .mockResolvedValue({
         entryPointType: EntryPointType.Called,
         packageVersion: { contractVersion: 1, protocolVersionMajor: 2, isLatest },
+        upgradable: false,
       });
     const dto = spyOnDto();
 
@@ -119,9 +160,11 @@ describe('TxSignatureRequestRepository — account authority', () => {
   });
 
   it('passes false to the DTO when the resolver gives no package version', async () => {
-    jest
-      .spyOn(entryPointTypeModule, 'resolveTxTargetEntryPoint')
-      .mockResolvedValue({ entryPointType: EntryPointType.Called, packageVersion: null });
+    jest.spyOn(entryPointTypeModule, 'resolveTxTargetEntryPoint').mockResolvedValue({
+      entryPointType: EntryPointType.Called,
+      packageVersion: null,
+      upgradable: false,
+    });
     const dto = spyOnDto();
 
     await buildRepo().prepareSignatureRequest({
@@ -154,5 +197,108 @@ describe('TxSignatureRequestRepository — account authority', () => {
 
     expect(resolver).not.toHaveBeenCalled();
     expect(request.accountAuthority).toEqual([]);
+  });
+
+  const prepare = (repo = buildRepo()) =>
+    repo.prepareSignatureRequest({
+      transactionJson: fixture('unknown-contract'),
+      signingPublicKeyHex: SIGNING_KEY,
+    });
+
+  const resolveWith = (upgradable: boolean, isLatest: boolean, type = EntryPointType.Called) =>
+    jest.spyOn(entryPointTypeModule, 'resolveTxTargetEntryPoint').mockResolvedValue({
+      entryPointType: type,
+      packageVersion: { contractVersion: 1, protocolVersionMajor: 2, isLatest },
+      upgradable,
+    });
+
+  it.each([
+    [true, true, false],
+    [true, false, false],
+    [false, true, true],
+    [false, false, false],
+  ])(
+    'with upgradable %s and isLatest %s passes targetIsLatestPackageVersion %s',
+    async (upgradable, isLatest, expected) => {
+      resolveWith(upgradable, isLatest);
+      const dto = spyOnDto();
+
+      await prepare();
+
+      expect(dto.mock.calls[dto.mock.calls.length - 1][0].targetIsLatestPackageVersion).toBe(
+        expected,
+      );
+    },
+  );
+
+  it('passes targetIsUpgradable to the DTO and reports an upgradable Called target', async () => {
+    resolveWith(true, true);
+    const dto = spyOnDto();
+
+    const request = await prepare();
+
+    expect(dto.mock.calls[dto.mock.calls.length - 1][0].targetIsUpgradable).toBe(true);
+    expect(request.accountAuthority).toEqual(['upgradableTarget']);
+  });
+
+  it('reports nothing for a Called target that is not upgradable', async () => {
+    resolveWith(false, true);
+
+    expect((await prepare()).accountAuthority).toEqual([]);
+  });
+
+  it('passes targetIsUpgradable false when the lookup rejects', async () => {
+    jest.spyOn(entryPointTypeModule, 'resolveTxTargetEntryPoint').mockRejectedValue(new Error('x'));
+    const dto = spyOnDto();
+
+    await prepare();
+
+    expect(dto.mock.calls[dto.mock.calls.length - 1][0].targetIsUpgradable).toBe(false);
+  });
+
+  it('reports a resolver failure to the logger and the request as unverified', async () => {
+    const error = new Error('boom');
+    jest.spyOn(entryPointTypeModule, 'resolveTxTargetEntryPoint').mockRejectedValue(error);
+    const log: ILogger = { reportError: jest.fn() } as unknown as ILogger;
+
+    const request = await prepare(buildRepo(undefined, log));
+
+    expect(request.accountAuthority).toEqual(['unverifiedEntryPoint']);
+    expect(log.reportError).toHaveBeenCalledWith(error, expect.any(String));
+  });
+
+  describe('resolver client', () => {
+    const resolverClient = async (header: string | undefined, withProxyHeader: boolean) => {
+      const resolver = resolveWith(false, true);
+      mockHttpHandlerCtor.mockClear();
+      mockSetReferrer.mockClear();
+      mockSetCustomHeaders.mockClear();
+      mockRpcClientCtor.mockClear();
+      mockRpcClientInstances.length = 0;
+
+      await buildRepo(header).prepareSignatureRequest({
+        transactionJson: fixture('unknown-contract'),
+        signingPublicKeyHex: SIGNING_KEY,
+        withProxyHeader,
+      });
+
+      return resolver.mock.calls[0][1];
+    };
+
+    it('is built with the network URL, the Authorization header and the referrer', async () => {
+      const client = await resolverClient('token', true);
+
+      expect(client).toBe(mockRpcClientInstances[mockRpcClientInstances.length - 1]);
+      expect(mockHttpHandlerCtor).toHaveBeenCalledWith(GrpcUrl.testnet, 'fetch');
+      expect(mockSetCustomHeaders).toHaveBeenCalledWith({ Authorization: 'token' });
+      expect(mockSetReferrer).toHaveBeenCalledWith(CSPR_API_PROXY_HEADERS.Referer);
+    });
+
+    it('omits the Authorization header and the referrer when not configured', async () => {
+      await resolverClient(undefined, false);
+
+      expect(mockSetCustomHeaders).not.toHaveBeenCalled();
+      expect(mockSetReferrer).not.toHaveBeenCalled();
+    });
   });
 });

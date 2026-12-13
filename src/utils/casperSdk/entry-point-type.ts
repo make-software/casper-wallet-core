@@ -4,7 +4,7 @@ import {
   type ContractPackage,
   EntityAddr,
   EntityIdentifier,
-  type EntryPointType,
+  EntryPointType,
   ErrProcessHttpRequest,
   HttpError,
   type QueryGlobalStateResult,
@@ -12,11 +12,40 @@ import {
   type Transaction,
 } from 'casper-js-sdk';
 
+import type { EntryPointAuthorityReason, ILogger } from '../../domain';
+
 /** A stored entry point's type and the package version it was read from. */
 export interface IResolvedPackageEntryPoint {
   entryPointType: EntryPointType;
   contractVersion: number;
   protocolVersionMajor: number;
+  /**
+   * Whether a call naming only this version number keeps resolving to this version: the package is
+   * locked, or the current protocol major is known to equal its major and no other key shares the
+   * number.
+   */
+  versionOnlyPinIsBound: boolean;
+}
+
+/**
+ * `null` when entry point `type` runs without the caller's authority (`Called`, `Factory`,
+ * `Contract`); otherwise why it may not. Anything not allow-listed, including a missing type, is
+ * `unverifiedEntryPoint`.
+ */
+export function getEntryPointAuthorityReason(
+  type: EntryPointType | null | undefined,
+): EntryPointAuthorityReason | null {
+  switch (type) {
+    case EntryPointType.Called:
+    case EntryPointType.Factory:
+    case EntryPointType.Contract:
+      return null;
+    case EntryPointType.Caller:
+    case EntryPointType.Session:
+      return 'callerEntryPoint';
+    default:
+      return 'unverifiedEntryPoint';
+  }
 }
 
 /**
@@ -40,13 +69,16 @@ export const createContractEntryPointCaches = () => {
 /**
  * Entry point type of the stored contract `tx` calls, read from the node's latest state, and the
  * package version it resolves to (`null` for a contract hash or name target): the pinned one, else
- * the highest enabled. `null` when `tx` calls no stored contract or the node's answer lacks a step;
- * `null` never means safe. Throws when the node gives no response or an HTTP error status.
+ * the highest enabled. `upgradable` is true when the contract the call runs can change without the
+ * transaction changing. `null` when `tx` calls no stored contract or the node's answer lacks a
+ * step; `null` never means safe. Throws when the node gives no response, an HTTP error status or a
+ * body that is not JSON. Other exceptions give `null` and go to `log`.
  */
 export async function resolveTxTargetEntryPoint(
   tx: Transaction,
   rpcClient: RpcClient,
   cache?: ContractEntryPointCache,
+  log?: ILogger,
 ): Promise<{
   entryPointType: EntryPointType;
   packageVersion: {
@@ -54,6 +86,7 @@ export async function resolveTxTargetEntryPoint(
     protocolVersionMajor: number;
     isLatest: boolean;
   } | null;
+  upgradable: boolean;
 } | null> {
   const entryPointName = tx.entryPoint.customEntryPoint;
 
@@ -62,9 +95,9 @@ export async function resolveTxTargetEntryPoint(
   }
 
   try {
-    const target = await readTarget(tx, rpcClient, cache);
+    const target = await readTarget(tx, rpcClient, cache, log);
     const entryPointType =
-      target && (await readEntryPoints(target.source, rpcClient, cache))?.get(entryPointName);
+      target && (await readEntryPoints(target.source, rpcClient, cache, log))?.get(entryPointName);
 
     if (!target || !entryPointType) {
       return null;
@@ -83,52 +116,111 @@ export async function resolveTxTargetEntryPoint(
               latest.protocolVersionMajor === picked.protocolVersionMajor,
           }
         : null,
+      upgradable: await target.upgradable(),
     };
   } catch (e) {
-    return nullUnlessUnreachable(e);
+    return nullUnlessUnreachable(e, log);
   }
 }
 
 /**
  * Entry point `entryPointName` of the highest enabled version of package `contractPackageHash`
  * (hex, no prefix); `null` when the node's answer lacks it. Throws like
- * {@link resolveTxTargetEntryPoint} when the node cannot be reached.
+ * {@link resolveTxTargetEntryPoint} when the node cannot be reached, and reports like it.
  */
 export async function resolvePackageEntryPoint(
   contractPackageHash: string,
   entryPointName: string,
   rpcClient: RpcClient,
   cache?: ContractEntryPointCache,
+  log?: ILogger,
 ): Promise<IResolvedPackageEntryPoint | null> {
   try {
-    const contractPackage = await readPackage(contractPackageHash, rpcClient);
+    const contractPackage = await readPackage(contractPackageHash, rpcClient, log);
     const version = contractPackage && pickVersion(contractPackage, { protocolVersionMajor: null });
     const entryPointType =
-      version && (await readEntryPoints(version, rpcClient, cache))?.get(entryPointName);
+      version && (await readEntryPoints(version, rpcClient, cache, log))?.get(entryPointName);
 
     return entryPointType
       ? {
           entryPointType,
           contractVersion: version.contractVersion,
           protocolVersionMajor: version.protocolVersionMajor,
+          versionOnlyPinIsBound: await isVersionOnlyPinBound(
+            contractPackage,
+            version,
+            rpcClient,
+            log,
+          ),
         }
       : null;
   } catch (e) {
-    return nullUnlessUnreachable(e);
+    return nullUnlessUnreachable(e, log);
   }
 }
 
 /** A JSON-RPC error carries its negative code in `statusCode`; an HTTP status is positive. */
-function nullUnlessUnreachable(e: unknown): null {
+function nullUnlessUnreachable(e: unknown, log?: ILogger): null {
   const unreachable = HttpError.isHttpError(e)
     ? e.statusCode > 0
-    : e instanceof Error && e.message.startsWith(ErrProcessHttpRequest.message);
+    : e instanceof SyntaxError ||
+      (e instanceof Error && e.message.startsWith(ErrProcessHttpRequest.message));
 
   if (unreachable) {
     throw e;
   }
 
+  if (!HttpError.isHttpError(e)) {
+    log?.reportError(e, 'Entry point type could not be read');
+  }
+
   return null;
+}
+
+const majorOf = (version: string): number | null => {
+  const major = Number.parseInt(version.split('.')[0], 10);
+
+  return Number.isNaN(major) ? null : major;
+};
+
+/** `null` when the node's status is unavailable or announces an upgrade to a higher major. */
+async function readCurrentMajor(rpcClient: RpcClient, log?: ILogger): Promise<number | null> {
+  try {
+    const status = await rpcClient.getStatus();
+    const current = majorOf(status.protocolVersion);
+    const next = status.nextUpgrade ? majorOf(status.nextUpgrade.protocolVersion) : current;
+
+    return current === null || next === null || next > current ? null : current;
+  } catch (e) {
+    return nullUnlessUnreachable(e, log);
+  }
+}
+
+const isLockedWithVersion = (contractPackage: IPackage) =>
+  contractPackage.locked && contractPackage.versions.length > 0;
+
+async function isVersionOnlyPinBound(
+  contractPackage: IPackage,
+  picked: IPackageVersion,
+  rpcClient: RpcClient,
+  log?: ILogger,
+): Promise<boolean> {
+  if (isLockedWithVersion(contractPackage)) {
+    return true;
+  }
+
+  const collides =
+    contractPackage.versions.some(
+      v =>
+        v.contractVersion === picked.contractVersion &&
+        v.protocolVersionMajor !== picked.protocolVersionMajor,
+    ) ||
+    contractPackage.disabled.some(
+      ([major, version]) =>
+        version === picked.contractVersion && major !== picked.protocolVersionMajor,
+    );
+
+  return !collides && (await readCurrentMajor(rpcClient, log)) === picked.protocolVersionMajor;
 }
 
 /** One package version in either storage format; `isEntity` when it is an addressable entity. */
@@ -143,6 +235,7 @@ interface IPackage {
   versions: IPackageVersion[];
   /** `[protocolVersionMajor, contractVersion]` pairs. */
   disabled: number[][];
+  locked: boolean;
 }
 
 type EntryPointMap = ReadonlyMap<string, EntryPointType>;
@@ -153,17 +246,19 @@ interface ITarget {
   source: EntryPointSource;
   picked: IPackageVersion | null;
   latest: IPackageVersion | null;
+  upgradable: () => Promise<boolean>;
 }
 
 async function queryOrNull(
   rpcClient: RpcClient,
   key: string,
   path: string[] = [],
+  log?: ILogger,
 ): Promise<QueryGlobalStateResult | null> {
   try {
     return await rpcClient.queryLatestGlobalState(key, path);
   } catch (e) {
-    return nullUnlessUnreachable(e);
+    return nullUnlessUnreachable(e, log);
   }
 }
 
@@ -175,6 +270,7 @@ const fromContractPackage = (contractPackage: ContractPackage): IPackage => ({
     isEntity: false,
   })),
   disabled: contractPackage.disabledVersions,
+  locked: contractPackage.lockStatus === 'Locked',
 });
 
 /** casper-js-sdk 5.3.1 does not parse a `SmartContract` stored value, so it is read from the JSON. */
@@ -189,16 +285,22 @@ const fromSmartContractJson = (json: any): IPackage => ({
     v.protocol_version_major,
     v.entity_version,
   ]),
+  locked: json.lock_status === 'Locked',
 });
 
-async function readPackage(hashHex: string, rpcClient: RpcClient): Promise<IPackage | null> {
-  const legacy = (await queryOrNull(rpcClient, `hash-${hashHex}`))?.storedValue.contractPackage;
+async function readPackage(
+  hashHex: string,
+  rpcClient: RpcClient,
+  log?: ILogger,
+): Promise<IPackage | null> {
+  const legacy = (await queryOrNull(rpcClient, `hash-${hashHex}`, [], log))?.storedValue
+    .contractPackage;
 
   if (legacy) {
     return fromContractPackage(legacy);
   }
 
-  const json = (await queryOrNull(rpcClient, `package-${hashHex}`))?.rawJSON?.stored_value
+  const json = (await queryOrNull(rpcClient, `package-${hashHex}`, [], log))?.rawJSON?.stored_value
     ?.SmartContract;
 
   return json ? fromSmartContractJson(json) : null;
@@ -211,6 +313,7 @@ async function readEntryPoints(
   source: EntryPointSource,
   rpcClient: RpcClient,
   cache?: ContractEntryPointCache,
+  log?: ILogger,
 ): Promise<EntryPointMap | null> {
   if (!('addrHex' in source)) {
     return source;
@@ -226,7 +329,8 @@ async function readEntryPoints(
   let entryPoints: EntryPointMap | null = null;
 
   if (!isEntity) {
-    const contract = (await queryOrNull(rpcClient, `hash-${addrHex}`))?.storedValue.contract;
+    const contract = (await queryOrNull(rpcClient, `hash-${addrHex}`, [], log))?.storedValue
+      .contract;
     entryPoints = contract ? entryPointsOf(contract) : null;
   } else {
     const entity = await rpcClient
@@ -237,7 +341,7 @@ async function readEntryPoints(
           EntityAddr.fromPrefixedString(`entity-contract-${addrHex}`),
         ),
       )
-      .catch(nullUnlessUnreachable);
+      .catch(e => nullUnlessUnreachable(e, log));
     const list = entity?.entity?.addressableEntity?.entryPoints;
     entryPoints = list
       ? new Map(
@@ -259,44 +363,56 @@ async function readTarget(
   tx: Transaction,
   rpcClient: RpcClient,
   cache?: ContractEntryPointCache,
+  log?: ILogger,
 ): Promise<ITarget | null> {
   const id = tx.target.stored!.id;
   const account =
     tx.initiatorAddr.publicKey?.accountHash().toHex() ?? tx.initiatorAddr.accountHash?.toHex();
   const named = async (name: string) =>
-    account ? (await queryOrNull(rpcClient, `account-hash-${account}`, [name]))?.storedValue : null;
+    account
+      ? (await queryOrNull(rpcClient, `account-hash-${account}`, [name], log))?.storedValue
+      : null;
+  const notUpgradable = async () => false;
 
   if (id.byHash) {
     const addrHex = id.byHash.toHex();
     const cached = cache?.get(addrHex);
 
     if (cached) {
-      return { source: cached, picked: null, latest: null };
+      return { source: cached, picked: null, latest: null, upgradable: notUpgradable };
     }
 
-    const contract = (await queryOrNull(rpcClient, `hash-${addrHex}`))?.storedValue.contract;
+    const contract = (await queryOrNull(rpcClient, `hash-${addrHex}`, [], log))?.storedValue
+      .contract;
 
     if (!contract) {
-      return { source: { addrHex, isEntity: true }, picked: null, latest: null };
+      return {
+        source: { addrHex, isEntity: true },
+        picked: null,
+        latest: null,
+        upgradable: notUpgradable,
+      };
     }
 
     const entryPoints = entryPointsOf(contract);
     cache?.set(addrHex, entryPoints);
 
-    return { source: entryPoints, picked: null, latest: null };
+    return { source: entryPoints, picked: null, latest: null, upgradable: notUpgradable };
   }
 
   if (id.byName) {
     const contract = (await named(id.byName))?.contract;
 
-    return contract ? { source: entryPointsOf(contract), picked: null, latest: null } : null;
+    return contract
+      ? { source: entryPointsOf(contract), picked: null, latest: null, upgradable: notUpgradable }
+      : null;
   }
 
   let contractPackage: IPackage | null = null;
   let pinned: { version?: number; protocolVersionMajor: number | null } | undefined;
 
   if (id.byPackageHash) {
-    contractPackage = await readPackage(id.byPackageHash.addr.toHex(), rpcClient);
+    contractPackage = await readPackage(id.byPackageHash.addr.toHex(), rpcClient, log);
     pinned = id.byPackageHash;
   } else if (id.byPackageName) {
     const legacy = (await named(id.byPackageName.name))?.contractPackage;
@@ -306,13 +422,27 @@ async function readTarget(
 
   const picked = contractPackage && pinned && pickVersion(contractPackage, pinned);
 
-  return picked
-    ? {
-        source: picked,
-        picked,
-        latest: pickVersion(contractPackage!, { protocolVersionMajor: null }),
-      }
-    : null;
+  if (!picked || !contractPackage || !pinned) {
+    return null;
+  }
+
+  const upgradable = async () => {
+    if (pinned.version != null) {
+      return (
+        pinned.protocolVersionMajor == null &&
+        !(await isVersionOnlyPinBound(contractPackage, picked, rpcClient, log))
+      );
+    }
+
+    return !isLockedWithVersion(contractPackage);
+  };
+
+  return {
+    source: picked,
+    picked,
+    latest: pickVersion(contractPackage, { protocolVersionMajor: null }),
+    upgradable,
+  };
 }
 
 function pickVersion(

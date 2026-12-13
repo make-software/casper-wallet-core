@@ -23,16 +23,7 @@ import {
   MIN_DEADLINE,
   SwapQuoteType,
 } from '../../../domain';
-import {
-  Args,
-  CLTypeKey,
-  CLTypeUInt8,
-  CLValue,
-  EntryPointType,
-  Key,
-  PublicKey,
-  RpcClient,
-} from 'casper-js-sdk';
+import { Args, CLTypeKey, CLTypeUInt8, CLValue, Key, PublicKey, RpcClient } from 'casper-js-sdk';
 import { sha256 } from '@noble/hashes/sha2';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import Decimal from 'decimal.js';
@@ -43,6 +34,7 @@ import {
 } from '../../../utils/casperSdk/dex-contract';
 import {
   createContractEntryPointCaches,
+  getEntryPointAuthorityReason,
   resolvePackageEntryPoint,
 } from '../../../utils/casperSdk/entry-point-type';
 import { createCasperRpcClient } from '../../../utils/casperSdk/rpcClient';
@@ -174,7 +166,12 @@ export class DexContractRepository implements IDexContractRepository {
         amount: CLValue.newCLUInt256(amount),
       });
 
-      const pinned = await this._resolveApprovalVersion(contractPackageHash, entryPoint, network);
+      const pinned = await this._resolveApprovalVersion(
+        contractPackageHash,
+        entryPoint,
+        network,
+        useTransactionV1,
+      );
 
       if (useTransactionV1) {
         const transaction = createContractPackageCallTransaction({
@@ -212,20 +209,22 @@ export class DexContractRepository implements IDexContractRepository {
     contractPackageHash: string,
     entryPoint: string,
     network: CasperNetwork,
+    useTransactionV1: boolean,
   ): Promise<{ contractVersion: number; protocolVersionMajor: number }> {
     const resolved = await resolvePackageEntryPoint(
       contractPackageHash.replace('hash-', ''),
       entryPoint,
       this._getClient(network),
       this._entryPointCache(network),
+      this._log,
     );
-    const type = resolved?.entryPointType;
+    const reason = getEntryPointAuthorityReason(resolved?.entryPointType);
 
-    if (type === EntryPointType.Caller || type === EntryPointType.Session) {
-      throw new ApprovalEntryPointError('callerEntryPoint');
+    if (reason || !resolved) {
+      throw new ApprovalEntryPointError(reason ?? 'unverifiedEntryPoint');
     }
 
-    if (!resolved) {
+    if (!useTransactionV1 && !resolved.versionOnlyPinIsBound) {
       throw new ApprovalEntryPointError('unverifiedEntryPoint');
     }
 

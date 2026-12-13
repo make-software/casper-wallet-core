@@ -36,7 +36,10 @@ export interface ITxSignatureRequest extends IEntity {
    * `amount`, `formattedDecimalAmount` and `fiatAmount`; without one they are `'N/A'`, `'N/A'`, `''`.
    */
   readonly payment: ITxSignatureRequestPayment;
-  /** Reasons, in this order, that code in the request runs with the signer's authority; empty when none. */
+  /**
+   * Reasons, in this order, that a stored-contract call or payment code in the request runs with
+   * the signer's authority. Session WASM always does and is not listed here; see `action.type`.
+   */
   readonly accountAuthority: ITxSignatureRequestAccountAuthority[];
 
   // PK
@@ -302,11 +305,12 @@ export interface ITxSignatureRequestUnknownPayment {
 }
 
 /**
- * Code in the request that runs with the signer account's authority, which includes managing its
- * keys. `customPayment`: payment code; `callerEntryPoint` / `unverifiedEntryPoint`: see
- * {@link EntryPointAuthorityReason}.
+ * Stored-contract calls and payment code that run with the signer's authority, which includes
+ * managing its keys. `upgradableTarget`: the target's owner can still change what the call runs.
+ * Session WASM always runs with that authority; see `action.type`.
  */
-export type ITxSignatureRequestAccountAuthority = 'customPayment' | EntryPointAuthorityReason;
+export type ITxSignatureRequestAccountAuthority =
+  'customPayment' | EntryPointAuthorityReason | 'upgradableTarget';
 
 export interface ITxSignatureRequestArg {
   type: ITxSignatureRequestArgType;

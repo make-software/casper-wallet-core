@@ -28,10 +28,11 @@ const PUBLIC_KEY = '0106956df3aba7115e28271d053205ec7f33cab259f8e2da2f38150f0ece
 /** blake2b-256(accountKey.bytes() ++ tradeContractKey.bytes()) for PUBLIC_KEY on mainnet. */
 const ALLOWANCES_DICT_KEY = 'd3cf5c22d374ac6ec3e20c825ad6f38b47f15ba4db675ab3ab598d0fa6c03782';
 
-const resolved = (entryPointType: EntryPointType) => ({
-  entryPointType,
+const resolved = (entryPointType: EntryPointType | string, versionOnlyPinIsBound = true) => ({
+  entryPointType: entryPointType as EntryPointType,
   contractVersion: 7,
   protocolVersionMajor: 2,
+  versionOnlyPinIsBound,
 });
 
 const GRPC_URL = {
@@ -274,15 +275,60 @@ describe('DexContractRepository', () => {
       amount: '1',
       useTransactionV1,
     });
-    const setup = (type: EntryPointType | null) => {
+    const setup = (type: EntryPointType | string | null, bound = true) => {
       const repo = new DexContractRepository(GRPC_URL, DEX_CONFIG);
       jest.spyOn(repo as any, '_getClient').mockReturnValue({});
       const resolver = jest
         .spyOn(entryPointTypeModule, 'resolvePackageEntryPoint')
-        .mockResolvedValue(type === null ? null : resolved(type));
+        .mockResolvedValue(type === null ? null : resolved(type, bound));
 
       return { repo, resolver };
     };
+
+    it('refuses a Deploy approval when the version-only pin is unbound', async () => {
+      const { repo } = setup(EntryPointType.Called, false);
+
+      const rejection = repo.buildApprovalTransaction(approvalParams(false));
+
+      await expect(rejection).rejects.toBeInstanceOf(ApprovalEntryPointError);
+      await expect(rejection).rejects.toMatchObject({
+        reason: 'unverifiedEntryPoint',
+      });
+    });
+
+    it('refuses a Deploy revoke when the version-only pin is unbound', async () => {
+      const { repo } = setup(EntryPointType.Called, false);
+
+      const rejection = repo.buildRevokeApprovalTransaction({
+        network: 'mainnet',
+        publicKey: PUBLIC_KEY,
+        contractPackageHash: CONTRACT_PACKAGE_HASH,
+        useTransactionV1: false,
+      });
+
+      await expect(rejection).rejects.toBeInstanceOf(ApprovalEntryPointError);
+      await expect(rejection).rejects.toMatchObject({ reason: 'unverifiedEntryPoint' });
+    });
+
+    it('builds the V1 approval when the version-only pin is unbound', async () => {
+      const { repo } = setup(EntryPointType.Called, false);
+
+      const result = await repo.buildApprovalTransaction(approvalParams(true));
+
+      expect(result.transaction).toBeDefined();
+    });
+
+    it.each([true, false])(
+      'refuses an approval to an entry point type outside the allow-list (V1 %s)',
+      async useTransactionV1 => {
+        const { repo } = setup('Foo');
+
+        const rejection = repo.buildApprovalTransaction(approvalParams(useTransactionV1));
+
+        await expect(rejection).rejects.toBeInstanceOf(ApprovalEntryPointError);
+        await expect(rejection).rejects.toMatchObject({ reason: 'unverifiedEntryPoint' });
+      },
+    );
 
     afterEach(() => jest.restoreAllMocks());
 
@@ -299,6 +345,7 @@ describe('DexContractRepository', () => {
         'approve',
         expect.anything(),
         expect.anything(),
+        undefined,
       );
       const target = result.transaction?.target.stored?.id.byPackageHash;
       expect(target?.addr.toHex()).toBe(CONTRACT_PACKAGE_HASH);
@@ -319,6 +366,7 @@ describe('DexContractRepository', () => {
         'approve',
         expect.anything(),
         expect.anything(),
+        undefined,
       );
       expect(result.deploy?.session.storedVersionedContractByHash?.version).toBe(7);
     });
@@ -338,6 +386,7 @@ describe('DexContractRepository', () => {
         'approve',
         expect.anything(),
         expect.anything(),
+        undefined,
       );
       expect(result.transaction?.target.stored?.id.byPackageHash?.version).toBe(7);
     });

@@ -60,6 +60,8 @@ export interface TxSignatureRequestDtoProps {
   targetEntryPointType?: Maybe<EntryPointType>;
   /** From the node: `true` lets a call pinned to the package's latest version keep its card. */
   targetIsLatestPackageVersion?: boolean;
+  /** From the node: `true` when the target's owner can still change what the call runs. */
+  targetIsUpgradable?: boolean;
 }
 
 export class TxSignatureRequestDto implements ITxSignatureRequest {
@@ -75,6 +77,7 @@ export class TxSignatureRequestDto implements ITxSignatureRequest {
     isWasmProxyOnApi,
     targetEntryPointType = null,
     targetIsLatestPackageVersion = false,
+    targetIsUpgradable = false,
   }: TxSignatureRequestDtoProps) {
     this.txHash = tx.hash.toHex();
     this.id = this.txHash;
@@ -109,6 +112,7 @@ export class TxSignatureRequestDto implements ITxSignatureRequest {
       this.payment,
       targetEntryPointType,
       isKnownContractCall,
+      targetIsUpgradable,
     );
     this.paymentAmount = this.payment.kind === 'amount' ? this.payment.amount : 'N/A';
     this.formattedPaymentAmount =

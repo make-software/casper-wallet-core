@@ -701,6 +701,7 @@ describe('DexContractRepository builders', () => {
         entryPointType: EntryPointType.Called,
         contractVersion: 7,
         protocolVersionMajor: 2,
+        versionOnlyPinIsBound: true,
       });
     });
 

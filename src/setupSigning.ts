@@ -68,6 +68,7 @@ export const setupSigningRepositories = ({
     casperWalletApiByEnvUrl,
     grpcUrl,
     httpAuthorizationHeader,
+    log,
   );
   const eip712Repository = new EIP712Repository(
     accountInfoRepository,

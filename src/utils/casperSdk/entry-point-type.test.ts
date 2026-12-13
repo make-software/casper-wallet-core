@@ -19,8 +19,10 @@ import {
   Transaction,
 } from 'casper-js-sdk';
 
+import type { ILogger } from '../../domain';
 import {
   createContractEntryPointCaches,
+  getEntryPointAuthorityReason,
   resolvePackageEntryPoint,
   resolveTxTargetEntryPoint,
 } from './entry-point-type';
@@ -33,6 +35,8 @@ const SENDER_ACCOUNT = `account-hash-${SENDER.accountHash().toHex()}`;
 const PACKAGE = '31da928ef9830c5790867c16ea51a1cfb0ccef9da308b922037fe2a25a1da1ae';
 const C1 = '7b7a6e6f1d30c83df4e7847302746a1c9f564476dc705f704c7a6429d17fe4c2';
 const C2 = 'c2'.repeat(32);
+const C3 = 'c3'.repeat(32);
+const C4 = 'c4'.repeat(32);
 
 const contract = (entryPoints: Array<[string, string]>) => ({
   Contract: {
@@ -51,20 +55,22 @@ const contract = (entryPoints: Array<[string, string]>) => ({
   },
 });
 
+/** `versions` are `[contractVersion, hash, protocolMajor = 2]`; `disabled` are `[major, version]`. */
 const contractPackage = (
-  versions: Array<[number, string]>,
+  versions: Array<[number, string] | [number, string, number]>,
   disabled: Array<[number, number]> = [],
+  { locked = false }: { locked?: boolean } = {},
 ) => ({
   ContractPackage: {
     access_key: 'uref-ce6662b731a2b7dee0e7c70253d98a0bb7233b4b64172130bfee1b6c8dd2dfd2-007',
-    versions: versions.map(([contractVersion, hash]) => ({
-      protocol_version_major: 2,
+    versions: versions.map(([contractVersion, hash, major = 2]) => ({
+      protocol_version_major: major,
       contract_version: contractVersion,
       contract_hash: `contract-${hash}`,
     })),
     disabled_versions: disabled,
     groups: [],
-    lock_status: 'Unlocked',
+    lock_status: locked ? 'Locked' : 'Unlocked',
   },
 });
 
@@ -72,10 +78,48 @@ const at = (key: string, path: string[] = []) => `${key}|${path.join('/')}`;
 
 const entityAt = (hex: string) => `entity|entity-contract-${hex}`;
 
-const fakeNode = (state: Record<string, unknown>) => {
+interface IFakeStatus {
+  protocolVersion?: string;
+  nextUpgrade?: string;
+  error?: Error;
+}
+
+const fakeNode = (
+  state: Record<string, unknown>,
+  {
+    status = {},
+    entityError,
+    failFirst,
+  }: { status?: IFakeStatus; entityError?: Error; failFirst?: Error } = {},
+) => {
   const queries: string[] = [];
+  const statusReads: string[] = [];
   const client = new RpcClient({
     processCall: async (req: RpcRequest) => {
+      if (failFirst && queries.length === 0 && !statusReads.length) {
+        queries.push('failed');
+        throw failFirst;
+      }
+      if (req.method === 'info_get_status') {
+        statusReads.push(req.method);
+        if (status.error) {
+          throw status.error;
+        }
+        const res = new RpcResponse();
+        res.version = '2.0';
+        res.id = req.id;
+        res.result = {
+          api_version: '2.0.0',
+          protocol_version: status.protocolVersion ?? '2.0.0',
+          ...(status.nextUpgrade
+            ? { next_upgrade: { activation_point: 100, protocol_version: status.nextUpgrade } }
+            : {}),
+        };
+        return res;
+      }
+      if (req.method === 'state_get_entity' && entityError) {
+        throw entityError;
+      }
       if (req.method === 'state_get_entity') {
         const addr = (req.params as any).entity_identifier.EntityAddr;
         const id = `entity|${addr}`;
@@ -113,7 +157,7 @@ const fakeNode = (state: Record<string, unknown>) => {
       return res;
     },
   });
-  return { client, queries };
+  return { client, queries, statusReads };
 };
 
 const unreachableNode = (error: Error) =>
@@ -126,6 +170,7 @@ const unreachableNode = (error: Error) =>
 const UNREACHABLE: Array<[string, Error]> = [
   ['no response', new Error(`${ErrProcessHttpRequest.message}, details: fetch failed`)],
   ['an HTTP error status', new HttpError(503, new Error('Service Unavailable'))],
+  ['a body that is not JSON', new SyntaxError('Unexpected token < in JSON at position 0')],
 ];
 
 const call = (target: (b: ContractCallBuilder) => ContractCallBuilder, entryPoint = 'transfer') =>
@@ -362,7 +407,10 @@ const AE_PACKAGE = 'ae'.repeat(32);
 const E1 = 'e1'.repeat(32);
 const E2 = 'e2'.repeat(32);
 
-const smartContract = (disabled: Array<[number, number]> = []) => ({
+const smartContract = (
+  disabled: Array<[number, number]> = [],
+  { locked = false }: { locked?: boolean } = {},
+) => ({
   SmartContract: {
     versions: [
       [1, E1],
@@ -376,7 +424,7 @@ const smartContract = (disabled: Array<[number, number]> = []) => ({
       entity_version: version,
     })),
     groups: [],
-    lock_status: 'Unlocked',
+    lock_status: locked ? 'Locked' : 'Unlocked',
   },
 });
 
@@ -424,6 +472,7 @@ describe('addressable entity format', () => {
       entryPointType: EntryPointType.Caller,
       contractVersion: 2,
       protocolVersionMajor: 2,
+      versionOnlyPinIsBound: true,
     });
     expect(node.queries).toEqual([
       at(`hash-${AE_PACKAGE}`),
@@ -442,6 +491,7 @@ describe('addressable entity format', () => {
       entryPointType: EntryPointType.Called,
       contractVersion: 1,
       protocolVersionMajor: 2,
+      versionOnlyPinIsBound: true,
     });
   });
 
@@ -465,6 +515,7 @@ describe('addressable entity format', () => {
     ).resolves.toEqual({
       entryPointType: EntryPointType.Called,
       packageVersion: { contractVersion: 1, protocolVersionMajor: 2, isLatest: false },
+      upgradable: false,
     });
   });
 
@@ -495,7 +546,11 @@ describe('addressable entity format', () => {
         call(b => b.byHash(E1)),
         node.client,
       ),
-    ).resolves.toEqual({ entryPointType: EntryPointType.Called, packageVersion: null });
+    ).resolves.toEqual({
+      entryPointType: EntryPointType.Called,
+      packageVersion: null,
+      upgradable: false,
+    });
   });
 });
 
@@ -507,6 +562,7 @@ describe('resolvePackageEntryPoint', () => {
       entryPointType: EntryPointType.Caller,
       contractVersion: 2,
       protocolVersionMajor: 2,
+      versionOnlyPinIsBound: true,
     });
   });
 
@@ -526,6 +582,7 @@ describe('resolvePackageEntryPoint', () => {
       entryPointType: EntryPointType.Called,
       contractVersion: 1,
       protocolVersionMajor: 2,
+      versionOnlyPinIsBound: true,
     });
   });
 
@@ -563,6 +620,7 @@ describe('resolveTxTargetEntryPoint', () => {
     ).resolves.toEqual({
       entryPointType: EntryPointType.Caller,
       packageVersion: { contractVersion: 2, protocolVersionMajor: 2, isLatest: true },
+      upgradable: true,
     });
   });
 
@@ -587,6 +645,7 @@ describe('resolveTxTargetEntryPoint', () => {
     ).resolves.toEqual({
       entryPointType: EntryPointType.Called,
       packageVersion: { contractVersion: 1, protocolVersionMajor: 2, isLatest: false },
+      upgradable: false,
     });
   });
 
@@ -598,7 +657,11 @@ describe('resolveTxTargetEntryPoint', () => {
         call(b => b.byHash(C1)),
         node.client,
       ),
-    ).resolves.toEqual({ entryPointType: EntryPointType.Called, packageVersion: null });
+    ).resolves.toEqual({
+      entryPointType: EntryPointType.Called,
+      packageVersion: null,
+      upgradable: false,
+    });
   });
 
   it.each(UNREACHABLE)('throws when the node gives %s', async (_, error) => {
@@ -636,6 +699,7 @@ describe('contract entry point cache', () => {
       entryPointType: EntryPointType.Caller,
       contractVersion: 2,
       protocolVersionMajor: 2,
+      versionOnlyPinIsBound: true,
     });
     expect(node.queries).toEqual([at(`hash-${PACKAGE}`)]);
   });
@@ -701,6 +765,7 @@ describe('contract entry point cache', () => {
     await expect(resolveTxTargetEntryPoint(tx, node.client, cache)).resolves.toEqual({
       entryPointType: EntryPointType.Called,
       packageVersion: null,
+      upgradable: false,
     });
     expect(node.queries).toEqual([]);
   });
@@ -710,5 +775,318 @@ describe('contract entry point cache', () => {
 
     expect(caches('testnet')).toBe(caches('testnet'));
     expect(caches('testnet')).not.toBe(caches('mainnet'));
+  });
+});
+
+const PKG = at(`hash-${PACKAGE}`);
+const state = (
+  versions: Array<[number, string] | [number, string, number]>,
+  disabled: Array<[number, number]> = [],
+  opts: { locked?: boolean } = {},
+  types: Record<string, string> = {},
+) => ({
+  [PKG]: contractPackage(versions, disabled, opts),
+  [at(`hash-${C1}`)]: contract([['transfer', types[C1] ?? 'Called']]),
+  [at(`hash-${C2}`)]: contract([['transfer', types[C2] ?? 'Called']]),
+  [at(`hash-${C3}`)]: contract([['transfer', types[C3] ?? 'Caller']]),
+  [at(`hash-${C4}`)]: contract([['transfer', types[C4] ?? 'Called']]),
+});
+
+const resolve = (node: ReturnType<typeof fakeNode>, log?: ILogger) =>
+  resolvePackageEntryPoint(PACKAGE, 'transfer', node.client, undefined, log);
+
+describe('resolvePackageEntryPoint: versionOnlyPinIsBound', () => {
+  it('is bound for a unique number in the current major', async () => {
+    const node = fakeNode(
+      state([
+        [1, C1],
+        [2, C2],
+      ]),
+    );
+
+    await expect(resolve(node)).resolves.toEqual({
+      entryPointType: EntryPointType.Called,
+      contractVersion: 2,
+      protocolVersionMajor: 2,
+      versionOnlyPinIsBound: true,
+    });
+  });
+
+  it('is not bound when an older major has the same number', async () => {
+    const node = fakeNode(
+      state([
+        [3, C3, 1],
+        [3, C4, 2],
+      ]),
+    );
+
+    await expect(resolve(node)).resolves.toEqual({
+      entryPointType: EntryPointType.Called,
+      contractVersion: 3,
+      protocolVersionMajor: 2,
+      versionOnlyPinIsBound: false,
+    });
+  });
+
+  it('counts a disabled collision', async () => {
+    const node = fakeNode(
+      state(
+        [
+          [3, C3, 1],
+          [3, C4, 2],
+        ],
+        [[1, 3]],
+      ),
+    );
+
+    await expect(resolve(node)).resolves.toMatchObject({ versionOnlyPinIsBound: false });
+  });
+
+  it('is not bound when the picked major is below the current one', async () => {
+    const node = fakeNode(
+      state([
+        [1, C1, 1],
+        [2, C2, 1],
+      ]),
+    );
+
+    await expect(resolve(node)).resolves.toEqual({
+      entryPointType: EntryPointType.Called,
+      contractVersion: 2,
+      protocolVersionMajor: 1,
+      versionOnlyPinIsBound: false,
+    });
+  });
+
+  it('is bound in the same case on a 1.x network', async () => {
+    const node = fakeNode(
+      state([
+        [1, C1, 1],
+        [2, C2, 1],
+      ]),
+      { status: { protocolVersion: '1.5.8' } },
+    );
+
+    await expect(resolve(node)).resolves.toMatchObject({ versionOnlyPinIsBound: true });
+  });
+
+  it('is bound for a locked package without reading the status', async () => {
+    const node = fakeNode(
+      state(
+        [
+          [3, C3, 1],
+          [3, C4, 2],
+        ],
+        [],
+        { locked: true },
+      ),
+    );
+
+    await expect(resolve(node)).resolves.toMatchObject({ versionOnlyPinIsBound: true });
+    expect(node.statusReads).toEqual([]);
+  });
+
+  it('is not bound when the status announces a higher major', async () => {
+    const node = fakeNode(
+      state([
+        [1, C1],
+        [2, C2],
+      ]),
+      { status: { nextUpgrade: '3.0.0' } },
+    );
+
+    await expect(resolve(node)).resolves.toMatchObject({ versionOnlyPinIsBound: false });
+  });
+
+  it('is not bound when the status answers with a JSON-RPC error', async () => {
+    const node = fakeNode(state([[1, C1]]), {
+      status: { error: new HttpError(-32000, new Error('x')) },
+    });
+
+    await expect(resolve(node)).resolves.toMatchObject({ versionOnlyPinIsBound: false });
+  });
+
+  it.each(UNREACHABLE)('rejects when the status read gives %s', async (_, error) => {
+    const node = fakeNode(state([[1, C1]]), { status: { error } });
+
+    await expect(resolve(node)).rejects.toBe(error);
+  });
+});
+
+describe('version picking across majors', () => {
+  it('prefers the higher major over the higher version', async () => {
+    const node = fakeNode(
+      state(
+        [
+          [3, C1, 1],
+          [1, C2, 2],
+        ],
+        [],
+        {},
+        { [C1]: 'Called', [C2]: 'Caller' },
+      ),
+    );
+
+    await expect(resolve(node)).resolves.toMatchObject({
+      entryPointType: EntryPointType.Caller,
+      contractVersion: 1,
+      protocolVersionMajor: 2,
+    });
+  });
+
+  it('matches a disabled pair on the major as well', async () => {
+    const node = fakeNode(
+      state(
+        [
+          [1, C1, 1],
+          [1, C2, 2],
+        ],
+        [[1, 1]],
+      ),
+    );
+
+    await expect(resolve(node)).resolves.toMatchObject({
+      contractVersion: 1,
+      protocolVersionMajor: 2,
+    });
+  });
+
+  it('falls back to the older major when the latest is disabled', async () => {
+    const node = fakeNode(
+      state(
+        [
+          [1, C1, 1],
+          [2, C2, 2],
+        ],
+        [[2, 2]],
+      ),
+    );
+
+    await expect(resolve(node)).resolves.toMatchObject({
+      entryPointType: EntryPointType.Called,
+      contractVersion: 1,
+      protocolVersionMajor: 1,
+    });
+  });
+
+  it('compares the major when deciding isLatest', async () => {
+    const node = fakeNode(
+      state([
+        [2, C1, 1],
+        [2, C2, 2],
+      ]),
+    );
+    const result = await resolveTxTargetEntryPoint(
+      call(b => b.byPackageHash(PACKAGE, 2, 1)),
+      node.client,
+    );
+
+    expect(result?.packageVersion).toEqual({
+      contractVersion: 2,
+      protocolVersionMajor: 1,
+      isLatest: false,
+    });
+  });
+});
+
+describe('resolveTxTargetEntryPoint: upgradable', () => {
+  const unique = state([
+    [1, C1],
+    [2, C2],
+  ]);
+  const colliding = state([
+    [3, C3, 1],
+    [3, C4, 2],
+  ]);
+  const upgradable = async (
+    tx: Transaction,
+    st: Record<string, unknown>,
+    opts?: Parameters<typeof fakeNode>[1],
+  ) => (await resolveTxTargetEntryPoint(tx, fakeNode(st, opts).client))?.upgradable;
+
+  it.each([
+    ['byHash', call(b => b.byHash(C1)), unique],
+    [
+      'byName',
+      call(b => b.byName('my_contract')),
+      { [at(SENDER_ACCOUNT, ['my_contract'])]: contract([['transfer', 'Called']]) },
+    ],
+    ['a package with version and major', call(b => b.byPackageHash(PACKAGE, 2, 2)), unique],
+    [
+      'a locked package without a version',
+      call(b => b.byPackageHash(PACKAGE)),
+      state([[1, C1]], [], { locked: true }),
+    ],
+    ['a package version that stays bound', call(b => b.byPackageHash(PACKAGE, 2)), unique],
+  ])('is false for %s', async (_, tx, st) => {
+    await expect(upgradable(tx, st)).resolves.toBe(false);
+  });
+
+  it.each([
+    ['a package without a version', call(b => b.byPackageHash(PACKAGE)), unique],
+    ['a version that collides across majors', call(b => b.byPackageHash(PACKAGE, 3)), colliding],
+    [
+      'a package name without a version',
+      call(b => b.byPackageName('my_pkg')),
+      { ...unique, [at(SENDER_ACCOUNT, ['my_pkg'])]: unique[PKG] },
+    ],
+  ])('is true for %s', async (_, tx, st) => {
+    await expect(upgradable(tx, st)).resolves.toBe(true);
+  });
+});
+
+describe('error classification', () => {
+  const ENTITY_PACKAGE = {
+    [at(`package-${AE_PACKAGE}`)]: smartContract(),
+    [entityAt(E1)]: addressableEntity([['transfer', 'Called']]),
+    [entityAt(E2)]: addressableEntity([['transfer', 'Caller']]),
+  };
+
+  it.each(UNREACHABLE)('rejects both resolvers when the entity read gives %s', async (_, error) => {
+    const node = () => fakeNode(ENTITY_PACKAGE, { entityError: error });
+
+    await expect(resolvePackageEntryPoint(AE_PACKAGE, 'transfer', node().client)).rejects.toBe(
+      error,
+    );
+    await expect(
+      resolveTxTargetEntryPoint(
+        call(b => b.byPackageHash(AE_PACKAGE)),
+        node().client,
+      ),
+    ).rejects.toBe(error);
+  });
+
+  it('reports an unexpected exception and gives null', async () => {
+    const boom = new TypeError('schema mismatch');
+    const node = fakeNode(state([[1, C1]]), { failFirst: boom });
+    const log = { reportError: jest.fn() } as unknown as ILogger;
+
+    await expect(resolve(node, log)).resolves.toBeNull();
+    expect(log.reportError).toHaveBeenCalledTimes(1);
+    expect(log.reportError).toHaveBeenCalledWith(boom, expect.any(String));
+  });
+
+  it('does not report a JSON-RPC error', async () => {
+    const log = { reportError: jest.fn() } as unknown as ILogger;
+
+    await expect(
+      resolvePackageEntryPoint(PACKAGE, 'transfer', fakeNode({}).client, undefined, log),
+    ).resolves.toBeNull();
+    expect(log.reportError).not.toHaveBeenCalled();
+  });
+});
+
+describe('getEntryPointAuthorityReason', () => {
+  it.each([
+    ['Called', EntryPointType.Called, null],
+    ['Factory', EntryPointType.Factory, null],
+    ['Contract', EntryPointType.Contract, null],
+    ['Caller', EntryPointType.Caller, 'callerEntryPoint'],
+    ['Session', EntryPointType.Session, 'callerEntryPoint'],
+    ['an unknown value', 'Foo' as EntryPointType, 'unverifiedEntryPoint'],
+    ['null', null, 'unverifiedEntryPoint'],
+    ['undefined', undefined, 'unverifiedEntryPoint'],
+  ])('maps %s', (_, type, expected) => {
+    expect(getEntryPointAuthorityReason(type)).toBe(expected);
   });
 });

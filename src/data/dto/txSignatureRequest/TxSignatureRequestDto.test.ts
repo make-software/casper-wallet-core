@@ -854,6 +854,66 @@ describe('TxSignatureRequestDto — account authority', () => {
 
     expect(dto.action.type).toBe(actionType);
     expect(dto.accountAuthority).toEqual([]);
+
+    for (const type of [EntryPointType.Caller, EntryPointType.Session]) {
+      expect(
+        baseDto(fixture, { targetEntryPointType: type, targetIsUpgradable: true }).accountAuthority,
+      ).toEqual([]);
+    }
+  });
+
+  it('reports an upgradable Called target of an unknown contract', () => {
+    expect(
+      baseDto('unknown-contract', {
+        targetEntryPointType: EntryPointType.Called,
+        targetIsUpgradable: true,
+      }).accountAuthority,
+    ).toEqual(['upgradableTarget']);
+  });
+
+  it('reports nothing for a Called target that is not upgradable', () => {
+    expect(
+      baseDto('unknown-contract', { targetEntryPointType: EntryPointType.Called }).accountAuthority,
+    ).toEqual([]);
+  });
+
+  it('reports the Caller entry point of an upgradable target, not the upgradability', () => {
+    expect(
+      baseDto('unknown-contract', {
+        targetEntryPointType: EntryPointType.Caller,
+        targetIsUpgradable: true,
+      }).accountAuthority,
+    ).toEqual(['callerEntryPoint']);
+  });
+
+  it('reports custom payment before an upgradable target', () => {
+    const session = new ExecutableDeployItem();
+    session.storedVersionedContractByHash = new StoredVersionedContractByHash(
+      ContractHash.newContract('aa'.repeat(32)),
+      'transfer',
+      Args.fromMap({}),
+    );
+    const tx = deployWith(
+      ExecutableDeployItem.newModuleBytes(PAYMENT_WASM, Args.fromMap({})),
+      session,
+    );
+
+    expect(
+      baseDto('cspr-native-transfer', {
+        tx,
+        targetEntryPointType: EntryPointType.Called,
+        targetIsUpgradable: true,
+      }).accountAuthority,
+    ).toEqual(['customPayment', 'upgradableTarget']);
+  });
+
+  it('does not report upgradability for a call without a stored target', () => {
+    expect(
+      baseDto('cspr-native-transfer', {
+        targetEntryPointType: EntryPointType.Called,
+        targetIsUpgradable: true,
+      }).accountAuthority,
+    ).toEqual([]);
   });
 
   it('treats a known contract as unknown without a network', () => {

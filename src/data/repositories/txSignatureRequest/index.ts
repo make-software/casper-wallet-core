@@ -6,6 +6,7 @@ import {
   IContractPackage,
   IContractPackageRepository,
   IHttpDataProvider,
+  ILogger,
   InvalidTransactionJsonError,
   IPrepareSignatureRequestParams,
   isError,
@@ -55,6 +56,7 @@ export class TxSignatureRequestRepository implements ITxSignatureRequestReposito
     private _casperWalletApiByEnvUrl: Record<IEnv, string>,
     private _grpcUrl: Record<CasperNetwork, string>,
     private _httpAuthorizationHeader?: string,
+    private _log?: ILogger,
   ) {}
 
   private _entryPointCache = createContractEntryPointCaches();
@@ -157,6 +159,7 @@ export class TxSignatureRequestRepository implements ITxSignatureRequestReposito
       let targetEntryPointType: EntryPointType | null = null;
 
       let targetIsLatestPackageVersion = false;
+      let targetIsUpgradable = false;
 
       if (tx.target.stored) {
         try {
@@ -164,11 +167,16 @@ export class TxSignatureRequestRepository implements ITxSignatureRequestReposito
             tx,
             this._createRpcClient(network, withProxyHeader),
             this._entryPointCache(network),
+            this._log,
           );
 
           targetEntryPointType = resolved?.entryPointType ?? null;
-          targetIsLatestPackageVersion = resolved?.packageVersion?.isLatest ?? false;
-        } catch {}
+          targetIsUpgradable = resolved?.upgradable ?? false;
+          targetIsLatestPackageVersion =
+            (resolved?.packageVersion?.isLatest ?? false) && !targetIsUpgradable;
+        } catch (e) {
+          this._log?.reportError(e, 'Failed to resolve the target entry point');
+        }
       }
 
       return new TxSignatureRequestDto({
@@ -183,6 +191,7 @@ export class TxSignatureRequestRepository implements ITxSignatureRequestReposito
         isWasmProxyOnApi,
         targetEntryPointType,
         targetIsLatestPackageVersion,
+        targetIsUpgradable,
       });
     } catch (e) {
       if (isError(e)) {

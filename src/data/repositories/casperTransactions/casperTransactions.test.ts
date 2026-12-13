@@ -126,6 +126,7 @@ const RESOLVED_PACKAGE = {
   entryPointType: EntryPointType.Called,
   contractVersion: 4,
   protocolVersionMajor: 2,
+  versionOnlyPinIsBound: true,
 };
 
 beforeEach(() => {
@@ -824,6 +825,7 @@ describe('transfer entry point guard', () => {
       'transfer',
       expect.anything(),
       expect.anything(),
+      undefined,
     );
     const [tx, options] = (signer.getSignedTransaction as jest.Mock).mock.calls[0];
     const target = tx.target.stored?.id.byPackageHash;
@@ -940,6 +942,7 @@ describe('transfer entry point guard', () => {
       'transfer',
       expect.anything(),
       expect.anything(),
+      undefined,
     );
     const [tx, options] = (signer.getSignedTransaction as jest.Mock).mock.calls[0];
     const target = tx.target.stored?.id.byPackageHash;
@@ -972,6 +975,7 @@ describe('transfer entry point guard', () => {
       'transfer_from',
       expect.anything(),
       expect.anything(),
+      undefined,
     );
     const [tx, options] = (signer.getSignedTransaction as jest.Mock).mock.calls[0];
     expect(tx.target.stored?.id.byPackageHash.version).toBe(4);
@@ -1034,5 +1038,83 @@ describe('transfer entry point guard', () => {
     expect(signer.getSignedTransaction).not.toHaveBeenCalled();
     expect(mockPutTransaction).not.toHaveBeenCalled();
     expect(mockPutDeploy).not.toHaveBeenCalled();
+  });
+
+  describe('unbound version-only pin', () => {
+    const unbound = { ...RESOLVED_PACKAGE, versionOnlyPinIsBound: false };
+    const sendCep18On = (signer: ICasperSigner, casperNetworkApiVersion: string) =>
+      new CasperTransactionsRepository(GrpcUrl).sendTokenTransfer({
+        token: cep18Token,
+        network: 'testnet',
+        casperNetworkApiVersion,
+        toPublicKeyHex: recipient,
+        amount: '1.5',
+        paymentAmount: '2.5',
+        signer,
+      });
+
+    it('passes the fallback Deploy to the signer on 2.x when the pin is bound', async () => {
+      const { signer } = makeFakeSigner(sender);
+
+      await sendCep18On(signer, '2.0.0');
+
+      expect(
+        (signer.getSignedTransaction as jest.Mock).mock.calls[0][1].fallbackDeploy,
+      ).toBeTruthy();
+    });
+
+    it.each([
+      ['CEP-18', (signer: ICasperSigner) => sendCep18On(signer, '2.0.0')],
+      ['NFT', (signer: ICasperSigner) => sendNft(signer)],
+    ])('signs a %s transfer on 2.x without a fallback Deploy', async (_name, send) => {
+      jest.spyOn(entryPointTypeModule, 'resolvePackageEntryPoint').mockResolvedValue(unbound);
+      const { signer } = makeFakeSigner(sender);
+
+      await expect(send(signer)).resolves.toBe('submitted');
+
+      const [tx, options] = (signer.getSignedTransaction as jest.Mock).mock.calls[0];
+      expect(tx.target.stored?.id.byPackageHash.version).toBe(4);
+      expect(options?.fallbackDeploy).toBeUndefined();
+    });
+
+    it.each([
+      ['CEP-18', 'sendTokenTransfer', (signer: ICasperSigner) => sendCep18On(signer, '1.5.8')],
+      [
+        'NFT',
+        'sendNftTransfer',
+        (signer: ICasperSigner) =>
+          new CasperTransactionsRepository(GrpcUrl).sendNftTransfer({
+            nft: nftFixture('uint'),
+            network: 'testnet',
+            casperNetworkApiVersion: '1.5.8',
+            toPublicKeyHex: recipient,
+            paymentAmount: '2.5',
+            signer,
+          }),
+      ],
+    ])('refuses a %s transfer on 1.x before signing', async (_name, type, send) => {
+      jest.spyOn(entryPointTypeModule, 'resolvePackageEntryPoint').mockResolvedValue(unbound);
+      const { signer } = makeFakeSigner(sender);
+
+      const rejection = send(signer);
+
+      await expect(rejection).rejects.toBeInstanceOf(TransferEntryPointError);
+      await expect(rejection).rejects.toMatchObject({ reason: 'unverifiedEntryPoint', type });
+      expect(signer.getSignedTransaction).not.toHaveBeenCalled();
+      expect(mockPutDeploy).not.toHaveBeenCalled();
+    });
+
+    it('refuses a transfer to an entry point type outside the allow-list', async () => {
+      jest
+        .spyOn(entryPointTypeModule, 'resolvePackageEntryPoint')
+        .mockResolvedValue({ ...RESOLVED_PACKAGE, entryPointType: 'Foo' as EntryPointType });
+      const { signer } = makeFakeSigner(sender);
+
+      const rejection = sendCep18(signer);
+
+      await expect(rejection).rejects.toBeInstanceOf(TransferEntryPointError);
+      await expect(rejection).rejects.toMatchObject({ reason: 'unverifiedEntryPoint' });
+      expect(signer.getSignedTransaction).not.toHaveBeenCalled();
+    });
   });
 });

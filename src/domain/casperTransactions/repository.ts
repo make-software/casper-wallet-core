@@ -15,8 +15,13 @@ export interface ICasperTransactionsRepository {
   getNetworkApiVersion(network: CasperNetwork): Promise<string>;
   /** Drift-corrected ISO timestamp for building transactions (node time vs local−2s, whichever is later). */
   getDateForTransaction(network: CasperNetwork): Promise<string>;
-  /** Build + sign + submit. Resolves with the deploy/transaction hash hex. */
+  /**
+   * Build + sign + submit. Resolves with the deploy/transaction hash hex. Throws
+   * `TransferEntryPointError` before signing when the token's entry point runs with the sender's
+   * authority or cannot be checked; an unreachable node throws a plain `CasperTransactionsError`.
+   */
   sendTokenTransfer(params: ISendTokenTransferParams): Promise<string>;
+  /** Same contract as {@link sendTokenTransfer}, for an NFT. */
   sendNftTransfer(params: ISendNftTransferParams): Promise<string>;
   sendDelegation(params: ISendDelegationParams): Promise<string>;
   /** Submit an externally signed transaction (granular flow — extension Ledger window, WalletConnect). */

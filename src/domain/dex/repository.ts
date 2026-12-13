@@ -17,9 +17,14 @@ export interface IDexContractRepository {
     requiredAmount: string;
   }): Promise<boolean>;
   getLatestBlockTime(params: { network: CasperNetwork }): Promise<number>;
+  /**
+   * Throws `ApprovalEntryPointError` when the token's `approve` runs with the owner's authority or
+   * cannot be checked; an unreachable node throws a plain `DexError`.
+   */
   buildApprovalTransaction(params: IBuildApprovalParams): Promise<IBuiltDexTransaction>;
   /**
-   * Sets the trade contract's allowance for this token back to zero.
+   * Sets the trade contract's allowance for this token back to zero. Refused like
+   * {@link buildApprovalTransaction}.
    *
    * A swap approves a bounded amount and the unspent remainder stays granted afterwards, to a
    * contract package whose owner can upgrade the implementation behind it. Nothing revokes

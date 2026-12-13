@@ -1,4 +1,4 @@
-import { EntryPointType, RpcClient, Transaction } from 'casper-js-sdk';
+import { RpcClient, Transaction } from 'casper-js-sdk';
 import { isBefore, sub } from 'date-fns';
 import {
   AlreadySignedError,
@@ -27,6 +27,7 @@ import { isTransactionSignedBy } from '../../../utils/transactions';
 import { createCasperRpcClient } from '../../../utils/casperSdk/rpcClient';
 import {
   createContractEntryPointCaches,
+  getEntryPointAuthorityReason,
   resolvePackageEntryPoint,
 } from '../../../utils/casperSdk/entry-point-type';
 import {
@@ -96,13 +97,14 @@ export class CasperTransactionsRepository implements ICasperTransactionsReposito
         signer,
       } = params;
       const timestamp = await this.getDateForTransaction(network);
-      const pinned = token.isNative
+      const { versionOnlyPinIsBound = true, ...pinned } = token.isNative
         ? {}
         : await this._resolveTransferVersion(
             token.contractPackageHash,
             'transfer',
             network,
             'sendTokenTransfer',
+            casperNetworkApiVersion,
           );
 
       const built = token.isNative
@@ -131,7 +133,7 @@ export class CasperTransactionsRepository implements ICasperTransactionsReposito
             casperNetworkApiVersion,
           );
 
-      return await this._signAndSubmit(built, params);
+      return await this._signAndSubmit(built, params, versionOnlyPinIsBound);
     } catch (e) {
       this._processError(e, 'sendTokenTransfer');
     }
@@ -143,11 +145,12 @@ export class CasperTransactionsRepository implements ICasperTransactionsReposito
         params;
       const timestamp = await this.getDateForTransaction(network);
 
-      const pinned = await this._resolveTransferVersion(
+      const { versionOnlyPinIsBound, ...pinned } = await this._resolveTransferVersion(
         nft.contractPackageHash,
         nft.standard === 'CEP95' ? 'transfer_from' : 'transfer',
         network,
         'sendNftTransfer',
+        casperNetworkApiVersion,
       );
 
       const built = buildNftTransferTransactions(
@@ -166,7 +169,7 @@ export class CasperTransactionsRepository implements ICasperTransactionsReposito
         casperNetworkApiVersion,
       );
 
-      return await this._signAndSubmit(built, params);
+      return await this._signAndSubmit(built, params, versionOnlyPinIsBound);
     } catch (e) {
       this._processError(e, 'sendNftTransfer');
     }
@@ -310,36 +313,45 @@ export class CasperTransactionsRepository implements ICasperTransactionsReposito
     entryPoint: string,
     network: CasperNetwork,
     errorType: 'sendTokenTransfer' | 'sendNftTransfer',
-  ): Promise<{ contractVersion: number; protocolVersionMajor: number }> {
+    casperNetworkApiVersion: string,
+  ): Promise<{
+    contractVersion: number;
+    protocolVersionMajor: number;
+    versionOnlyPinIsBound: boolean;
+  }> {
     const resolved = await resolvePackageEntryPoint(
       contractPackageHash,
       entryPoint,
       this._createRpcClient(network),
       this._entryPointCache(network),
+      this._log,
     );
-    const type = resolved?.entryPointType;
+    const reason = getEntryPointAuthorityReason(resolved?.entryPointType);
 
-    if (type === EntryPointType.Caller || type === EntryPointType.Session) {
-      throw new TransferEntryPointError('callerEntryPoint', errorType);
+    if (reason || !resolved) {
+      throw new TransferEntryPointError(reason ?? 'unverifiedEntryPoint', errorType);
     }
 
-    if (!resolved) {
+    if (!resolved.versionOnlyPinIsBound && !casperNetworkApiVersion.startsWith('2.')) {
       throw new TransferEntryPointError('unverifiedEntryPoint', errorType);
     }
 
     return {
       contractVersion: resolved.contractVersion,
       protocolVersionMajor: resolved.protocolVersionMajor,
+      versionOnlyPinIsBound: resolved.versionOnlyPinIsBound,
     };
   }
 
   private async _signAndSubmit(
     built: IBuiltCasperTransaction,
     params: Pick<ISendTokenTransferParams, 'signer' | 'network' | 'casperNetworkApiVersion'>,
+    keepFallbackDeploy = true,
   ): Promise<string> {
-    const signedTx = await params.signer.getSignedTransaction(built.transaction, {
-      fallbackDeploy: built.fallbackDeploy,
-    });
+    const signedTx = await params.signer.getSignedTransaction(
+      built.transaction,
+      keepFallbackDeploy ? { fallbackDeploy: built.fallbackDeploy } : undefined,
+    );
 
     return this.sendSignedTransaction({
       transaction: signedTx,
