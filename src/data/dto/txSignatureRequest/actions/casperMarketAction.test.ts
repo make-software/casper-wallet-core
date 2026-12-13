@@ -32,16 +32,20 @@ describe('getTxSignatureRequestCasperMarketAction — amount', () => {
 
     expect(action).toMatchObject({
       amount: '1000000000',
+      decimalAmount: '1',
+      formattedDecimalAmount: '1',
       fiatAmount: getCsprFiatAmount('1000000000', '0.05'),
       isAmountUnknown: false,
     });
   });
 
-  it('shows a U64 amount as known', () => {
-    expect(actionOf({ amount: CLValue.newCLUint64(5) })).toMatchObject({
-      amount: '5',
-      isAmountUnknown: false,
-    });
+  it.each([
+    ['U64', CLValue.newCLUint64(1000000000)],
+    ['U128', CLValue.newCLUInt128('1000000000')],
+    ['U256', CLValue.newCLUInt256('1000000000')],
+    ['U512', CLValue.newCLUInt512('1000000000')],
+  ])('shows a %s amount as known', (_, amount) => {
+    expect(actionOf({ amount })).toMatchObject({ amount: '1000000000', isAmountUnknown: false });
   });
 
   it('shows a missing amount as unknown', () => {

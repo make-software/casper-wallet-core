@@ -77,19 +77,22 @@ describe('TokenDto', () => {
   });
 
   it.each([
-    [9, '10000000000', '20'],
-    [0, '123456', '246912'],
-    [18, '5000000000000000000', '10'],
-  ])('shows a fiat balance for trusted decimals %s', (decimals, balance, fiatBalance) => {
-    const dto = new TokenDto('mainnet', {
-      balance,
-      metadata: { decimals, symbol: 'OK' },
-      token_market_data: [{ dex_id: 1, latest_rate: 2 }],
-    } as never);
+    [9, '10000000000', '20', '$20'],
+    [0, '123456', '246912', '$246,912'],
+    [18, '5000000000000000000', '10', '$10'],
+  ])(
+    'shows a fiat balance for trusted decimals %s',
+    (decimals, balance, fiatBalance, formattedFiatBalance) => {
+      const dto = new TokenDto('mainnet', {
+        balance,
+        metadata: { decimals, symbol: 'OK' },
+        token_market_data: [{ dex_id: 1, latest_rate: 2 }],
+      } as never);
 
-    expect(dto.fiatBalance).toBe(fiatBalance);
-    expect(dto.formattedFiatBalance).not.toBe('');
-  });
+      expect(dto.fiatBalance).toBe(fiatBalance);
+      expect(dto.formattedFiatBalance).toBe(formattedFiatBalance);
+    },
+  );
 
   it('picks the lowest dex_id token_market_data entry', () => {
     const dto = new TokenDto('mainnet', {

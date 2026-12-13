@@ -23,6 +23,7 @@ import {
   listBytes,
   reservationBytes,
 } from '../../../../__test-utils__/nativeTx';
+import { getCsprFiatAmount } from '../../common';
 import { getTxSignatureRequestAction } from '../TxSignatureRequestDto';
 
 const SENDER = PublicKey.fromHex('01' + '11'.repeat(32));
@@ -174,11 +175,34 @@ describe('getTxSignatureRequestAuctionAction — per entry point', () => {
     expect(action.args).toEqual({});
   });
 
-  it('marks a delegate amount as known', () => {
+  it('marks a delegate amount as known and scales it as CSPR', () => {
     const action = auctionOf(native(EntryPoint.Delegate, delegateArgs()));
 
-    expect(action.isAmountUnknown).toBe(false);
-    expect(action.amount).toBe(AMOUNT);
+    expect(action).toMatchObject({
+      amount: AMOUNT,
+      decimalAmount: '2.5',
+      formattedDecimalAmount: '2.5',
+      isAmountUnknown: false,
+    });
+  });
+
+  it('shows the fiat value of a delegate amount', () => {
+    const action = getTxSignatureRequestAction(
+      native(EntryPoint.Delegate, delegateArgs()),
+      '0.05',
+      'testnet',
+      SENDER.toHex(),
+      {},
+      null,
+      null,
+      false,
+    );
+
+    if (!isTxSignatureRequestAuctionAction(action)) {
+      throw new Error(`expected AUCTION, got ${action.type}`);
+    }
+    expect(action.fiatAmount).toBe(getCsprFiatAmount(AMOUNT, '0.05'));
+    expect(action.fiatAmount).not.toBe('');
   });
 
   it('shows a known zero and no fiat for an entry point that moves no CSPR, even with a rate', () => {
