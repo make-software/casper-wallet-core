@@ -45,6 +45,37 @@ describe('TokenDto', () => {
     expect(dto.marketDataProviderUrl).toBeNull();
   });
 
+  it.each([19, 2.5, -1])(
+    'shows the raw balance and no fiat for untrusted decimals %s',
+    decimals => {
+      const dto = new TokenDto('mainnet', {
+        balance: '123456',
+        metadata: { decimals, symbol: 'BAD' },
+        token_market_data: [{ dex_id: 1, latest_rate: 1 }],
+      } as never);
+
+      expect(dto).toMatchObject({
+        decimals,
+        decimalBalance: '123456',
+        formattedDecimalBalance: '123,456',
+        fiatBalance: '',
+        formattedFiatBalance: '',
+      });
+    },
+  );
+
+  it.each([
+    [0, '123456'],
+    [18, '0.000000000000123456'],
+  ])('scales with decimals %s', (decimals, decimalBalance) => {
+    const dto = new TokenDto('mainnet', {
+      balance: '123456',
+      metadata: { decimals, symbol: 'OK' },
+    } as never);
+
+    expect(dto.decimalBalance).toBe(decimalBalance);
+  });
+
   it('picks the lowest dex_id token_market_data entry', () => {
     const dto = new TokenDto('mainnet', {
       metadata: {

@@ -28,7 +28,9 @@ export const MAX_CEP18_DECIMALS = 18;
  * The package's `decimals` when they can scale a signed amount: an integer in
  * [0, MAX_CEP18_DECIMALS] not flagged unknown by `hasDecimals`. Otherwise null.
  */
-export function getTrustedCep18Decimals(contractPackage: Maybe<IContractPackage>): Maybe<number> {
+export function getTrustedCep18Decimals(
+  contractPackage: Maybe<Pick<IContractPackage, 'decimals' | 'hasDecimals'>>,
+): Maybe<number> {
   const decimals = contractPackage?.decimals;
 
   if (

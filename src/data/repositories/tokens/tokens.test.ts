@@ -33,6 +33,22 @@ describe('TokensRepository', () => {
       expect(tokens).toHaveLength(2);
     });
 
+    it('keeps a token with fractional decimals instead of failing', async () => {
+      const http = createMockHttpProvider();
+      const good = makeErc20Token();
+      const bad = makeErc20Token({
+        contract_package_hash: 'cph-bad',
+        metadata: { ...good.contract_package.metadata, decimals: 2.5 },
+      } as never);
+      http.get.mockResolvedValueOnce({ data: [bad, good] });
+      const repo = new TokensRepository(http, CasperWalletApiByNetworkUrl);
+
+      const tokens = await repo.getTokens({ network: 'mainnet', publicKey: PUBLIC_KEY });
+
+      expect(tokens).toHaveLength(2);
+      expect(tokens[0].decimalBalance).toBe(bad.balance);
+    });
+
     it('narrows the request to the given contract packages', async () => {
       const http = createMockHttpProvider();
       http.get.mockResolvedValueOnce({ data: [] });

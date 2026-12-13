@@ -16,6 +16,7 @@ import {
   dexIdToMarketDataProviderMap,
   getMarketDataProviderUrl,
   getPreferredTokenMarketData,
+  getTrustedCep18Decimals,
 } from './common';
 
 export class TokenDto implements ITokenWithFiatBalance {
@@ -29,15 +30,20 @@ export class TokenDto implements ITokenWithFiatBalance {
     this.iconUrl = apiToken?.icon_url ?? null;
     this.name = apiToken?.name ?? '';
     this.symbol = apiToken?.metadata?.symbol ?? '';
-    this.decimalBalance = getDecimalTokenBalance(this.balance, this.decimals);
-    this.formattedDecimalBalance = formatTokenBalance(this.balance, this.decimals);
+    const trustedDecimals = getTrustedCep18Decimals({ decimals: this.decimals });
+    this.decimalBalance = getDecimalTokenBalance(this.balance, trustedDecimals ?? 0);
+    this.formattedDecimalBalance = formatTokenBalance(this.balance, trustedDecimals ?? 0);
     this.isNative = false;
 
     const tokenMarketData = getPreferredTokenMarketData(apiToken?.token_market_data);
 
     this.fiatPrice = tokenMarketData?.latest_rate ?? 0;
-    this.fiatBalance = getCep18FiatAmount(this.decimalBalance, this.fiatPrice, false);
-    this.formattedFiatBalance = getCep18FiatAmount(this.decimalBalance, this.fiatPrice, true);
+    this.fiatBalance =
+      trustedDecimals === null
+        ? ''
+        : getCep18FiatAmount(this.decimalBalance, this.fiatPrice, false);
+    this.formattedFiatBalance =
+      trustedDecimals === null ? '' : getCep18FiatAmount(this.decimalBalance, this.fiatPrice, true);
     this.currency = 'USD';
     this.marketDataProvider = tokenMarketData
       ? dexIdToMarketDataProviderMap[tokenMarketData.dex_id]

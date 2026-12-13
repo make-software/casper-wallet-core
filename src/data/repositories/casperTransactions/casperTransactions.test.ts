@@ -1299,6 +1299,25 @@ describe('on-chain token decimals', () => {
     expect(mockPutTransaction).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [2.5, 2],
+    [-1, 0],
+  ])(
+    'refuses API decimals %s against on-chain %s and signs nothing',
+    async (apiDecimals, onChain) => {
+      jest.spyOn(entryPointTypeModule, 'readCep18Decimals').mockResolvedValue(onChain);
+      const { signer } = makeFakeSigner(sender);
+
+      await expect(send(signer, { ...cep18Token, decimals: apiDecimals })).rejects.toMatchObject({
+        reason: 'decimalsMismatch',
+        apiDecimals,
+        onChainDecimals: onChain,
+      });
+      expect(signer.getSignedTransaction).not.toHaveBeenCalled();
+      expect(mockPutTransaction).not.toHaveBeenCalled();
+    },
+  );
+
   it('fails with a plain CasperTransactionsError when the node is unreachable', async () => {
     const unreachable = new Error('failed to send http request, details: fetch failed');
     jest.spyOn(entryPointTypeModule, 'readCep18Decimals').mockRejectedValue(unreachable);
