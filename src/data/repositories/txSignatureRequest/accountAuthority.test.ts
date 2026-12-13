@@ -17,25 +17,26 @@ import {
 import * as dtoModule from '../../dto/txSignatureRequest/TxSignatureRequestDto';
 import * as entryPointTypeModule from '../../../utils/casperSdk/entry-point-type';
 
-const mockHttpHandlerCtor = jest.fn();
-const mockSetReferrer = jest.fn();
-const mockSetCustomHeaders = jest.fn();
-const mockRpcClientCtor = jest.fn();
-const mockRpcClientInstances: unknown[] = [];
-
 jest.mock('casper-js-sdk', () => ({
   ...jest.requireActual('casper-js-sdk'),
   HttpHandler: class {
+    ctorArgs: unknown[];
+    headers?: unknown;
+    referrer?: unknown;
     constructor(...args: unknown[]) {
-      mockHttpHandlerCtor(...args);
+      this.ctorArgs = args;
     }
-    setReferrer = mockSetReferrer;
-    setCustomHeaders = mockSetCustomHeaders;
+    setReferrer = (referrer: unknown) => {
+      this.referrer = referrer;
+    };
+    setCustomHeaders = (headers: unknown) => {
+      this.headers = headers;
+    };
   },
   RpcClient: class {
-    constructor(...args: unknown[]) {
-      mockRpcClientCtor(...args);
-      mockRpcClientInstances.push(this);
+    handler: unknown;
+    constructor(handler: unknown) {
+      this.handler = handler;
     }
     getAccountInfo = jest.fn().mockRejectedValue(new Error('offline'));
     getStateItem = jest.fn().mockRejectedValue(new Error('offline'));
@@ -256,6 +257,31 @@ describe('TxSignatureRequestRepository — account authority', () => {
     expect(dto.mock.calls[dto.mock.calls.length - 1][0].targetIsUpgradable).toBe(false);
   });
 
+  it('gives the resolved target to every DTO the request builds', async () => {
+    resolveWith(false, true, EntryPointType.Caller);
+    const dto = spyOnDto();
+
+    await prepare();
+
+    expect(dto.mock.calls.length).toBeGreaterThan(1);
+    for (const [props] of dto.mock.calls) {
+      expect(props).toMatchObject({
+        targetEntryPointType: EntryPointType.Caller,
+        targetIsLatestPackageVersion: true,
+        targetIsUpgradable: false,
+      });
+    }
+  });
+
+  it('passes its logger to the resolver', async () => {
+    const resolver = resolveWith(false, true);
+    const log: ILogger = { reportError: jest.fn() } as unknown as ILogger;
+
+    await prepare(buildRepo(undefined, log));
+
+    expect(resolver.mock.calls[0][3]).toBe(log);
+  });
+
   it('reports a resolver failure to the logger and the request as unverified', async () => {
     const error = new Error('boom');
     jest.spyOn(entryPointTypeModule, 'resolveTxTargetEntryPoint').mockRejectedValue(error);
@@ -268,13 +294,8 @@ describe('TxSignatureRequestRepository — account authority', () => {
   });
 
   describe('resolver client', () => {
-    const resolverClient = async (header: string | undefined, withProxyHeader: boolean) => {
+    const resolverHandler = async (header: string | undefined, withProxyHeader: boolean) => {
       const resolver = resolveWith(false, true);
-      mockHttpHandlerCtor.mockClear();
-      mockSetReferrer.mockClear();
-      mockSetCustomHeaders.mockClear();
-      mockRpcClientCtor.mockClear();
-      mockRpcClientInstances.length = 0;
 
       await buildRepo(header).prepareSignatureRequest({
         transactionJson: fixture('unknown-contract'),
@@ -282,23 +303,22 @@ describe('TxSignatureRequestRepository — account authority', () => {
         withProxyHeader,
       });
 
-      return resolver.mock.calls[0][1];
+      return (resolver.mock.calls[0][1] as unknown as { handler: Record<string, unknown> }).handler;
     };
 
     it('is built with the network URL, the Authorization header and the referrer', async () => {
-      const client = await resolverClient('token', true);
+      const handler = await resolverHandler('token', true);
 
-      expect(client).toBe(mockRpcClientInstances[mockRpcClientInstances.length - 1]);
-      expect(mockHttpHandlerCtor).toHaveBeenCalledWith(GrpcUrl.testnet, 'fetch');
-      expect(mockSetCustomHeaders).toHaveBeenCalledWith({ Authorization: 'token' });
-      expect(mockSetReferrer).toHaveBeenCalledWith(CSPR_API_PROXY_HEADERS.Referer);
+      expect(handler.ctorArgs).toEqual([GrpcUrl.testnet, 'fetch']);
+      expect(handler.headers).toEqual({ Authorization: 'token' });
+      expect(handler.referrer).toBe(CSPR_API_PROXY_HEADERS.Referer);
     });
 
     it('omits the Authorization header and the referrer when not configured', async () => {
-      await resolverClient(undefined, false);
+      const handler = await resolverHandler(undefined, false);
 
-      expect(mockSetCustomHeaders).not.toHaveBeenCalled();
-      expect(mockSetReferrer).not.toHaveBeenCalled();
+      expect(handler.headers).toBeUndefined();
+      expect(handler.referrer).toBeUndefined();
     });
   });
 });

@@ -117,6 +117,29 @@ export class TxSignatureRequestRepository implements ITxSignatureRequestReposito
         );
       } catch {}
 
+      let targetEntryPointType: EntryPointType | null = null;
+
+      let targetIsLatestPackageVersion = false;
+      let targetIsUpgradable = false;
+
+      if (tx.target.stored) {
+        try {
+          const resolved = await resolveTxTargetEntryPoint(
+            tx,
+            this._createRpcClient(network, withProxyHeader),
+            this._entryPointCache(network),
+            this._log,
+          );
+
+          targetEntryPointType = resolved?.entryPointType ?? null;
+          targetIsUpgradable = resolved?.upgradable ?? false;
+          targetIsLatestPackageVersion =
+            (resolved?.packageVersion?.isLatest ?? false) && !targetIsUpgradable;
+        } catch (e) {
+          this._log?.reportError(e, 'Failed to resolve the target entry point');
+        }
+      }
+
       const rawSignatureRequest = new TxSignatureRequestDto({
         tx,
         network,
@@ -127,6 +150,9 @@ export class TxSignatureRequestRepository implements ITxSignatureRequestReposito
         collectionContractPackage: null,
         isWasmProxyOnApi,
         rpcAccountInfo: null,
+        targetEntryPointType,
+        targetIsLatestPackageVersion,
+        targetIsUpgradable,
       });
 
       try {
@@ -155,29 +181,6 @@ export class TxSignatureRequestRepository implements ITxSignatureRequestReposito
           new AccountIdentifier(undefined, tx.initiatorAddr.publicKey),
         );
       } catch {}
-
-      let targetEntryPointType: EntryPointType | null = null;
-
-      let targetIsLatestPackageVersion = false;
-      let targetIsUpgradable = false;
-
-      if (tx.target.stored) {
-        try {
-          const resolved = await resolveTxTargetEntryPoint(
-            tx,
-            this._createRpcClient(network, withProxyHeader),
-            this._entryPointCache(network),
-            this._log,
-          );
-
-          targetEntryPointType = resolved?.entryPointType ?? null;
-          targetIsUpgradable = resolved?.upgradable ?? false;
-          targetIsLatestPackageVersion =
-            (resolved?.packageVersion?.isLatest ?? false) && !targetIsUpgradable;
-        } catch (e) {
-          this._log?.reportError(e, 'Failed to resolve the target entry point');
-        }
-      }
 
       return new TxSignatureRequestDto({
         tx,
