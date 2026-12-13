@@ -90,6 +90,9 @@ describe('HttpDataProvider Authorization scope', () => {
     'https://api.mainnet.casperwallet.io@evil.org/x',
     'http://api.mainnet.casperwallet.io/x',
     'https://api.mainnet.casperwallet.io:8443/x',
+    'https://api.mainnet.casperwallet.io\\@evil.org/x',
+    'https://api.mainnet.casperwallet.io\t@evil.org/x',
+    'https://api.mainnet.casperwallet.io%2F@evil.org/x',
   ])('sends no credential to the lookalike %s', async url => {
     const http = withAuth();
     await http.get({ url, errorType: 'unspecified' });
@@ -136,6 +139,45 @@ describe('HttpDataProvider Authorization scope', () => {
     http.setAuthHeader('');
     await http.get({ url: `${WALLET}/x`, errorType: 'unspecified' });
     expect(authOf(sent[0])).toBeUndefined();
+  });
+
+  it('clears a previously set credential when given an empty value', async () => {
+    const http = withAuth();
+    http.setAuthHeader('');
+    await http.get({ url: `${WALLET}/x`, errorType: 'unspecified' });
+    expect(authOf(sent[0])).toBeUndefined();
+  });
+
+  it('sends the credential where the URL getters are not implemented', async () => {
+    const NativeURL = globalThis.URL;
+    globalThis.URL = class {
+      get origin(): string {
+        throw new Error('URL.origin is not implemented');
+      }
+      get protocol(): string {
+        throw new Error('URL.protocol is not implemented');
+      }
+    } as unknown as typeof URL;
+    try {
+      const http = withAuth();
+      await http.get({ url: `${WALLET}/x`, errorType: 'unspecified' });
+      expect(authOf(sent[0])).toBe('Bearer t');
+    } finally {
+      globalThis.URL = NativeURL;
+    }
+  });
+
+  it.each([
+    ['https://API.Mainnet.CasperWallet.io/x', 'Bearer t'],
+    ['HTTPS://api.mainnet.casperwallet.io/x', 'Bearer t'],
+    ['https://api.mainnet.casperwallet.io:443/x', 'Bearer t'],
+    ['https://api.mainnet.casperwallet.io?q=1', 'Bearer t'],
+    ['https://api.mainnet.casperwallet.io', 'Bearer t'],
+    ['https://api.mainnet.casperwallet.io./x', undefined],
+  ])('matches %s by origin', async (url, expected) => {
+    const http = withAuth();
+    await http.get({ url, errorType: 'unspecified' });
+    expect(authOf(sent[0])).toBe(expected);
   });
 
   it('honours a custom allow-list', async () => {

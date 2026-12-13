@@ -34,13 +34,20 @@ export interface IHttpDataProviderOptions {
   authorizedOrigins?: string[];
 }
 
+const HTTP_ORIGIN = /^(https?):\/\/([a-z0-9.-]+)(?::(\d{1,5}))?(?=[/?#]|$)/i;
+const DEFAULT_PORT: Record<string, number> = { http: 80, https: 443 };
+
+// Only an authority every URL parser reads the same way qualifies — no userinfo, `\`, `%` or
+// whitespace — and the `URL` getters are avoided because React Native does not implement them.
 const toHttpOrigin = (url: string): string | null => {
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.origin : null;
-  } catch {
+  const match = HTTP_ORIGIN.exec(url);
+  if (!match) {
     return null;
   }
+  const scheme = match[1].toLowerCase();
+  const host = match[2].toLowerCase();
+  const port = match[3] === undefined ? DEFAULT_PORT[scheme] : Number(match[3]);
+  return port === DEFAULT_PORT[scheme] ? `${scheme}://${host}` : `${scheme}://${host}:${port}`;
 };
 
 const DEFAULT_AUTHORIZED_ORIGINS = [
