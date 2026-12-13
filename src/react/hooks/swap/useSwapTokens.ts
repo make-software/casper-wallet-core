@@ -181,7 +181,8 @@ export const useSwapTokens = ({
     isPositiveAmount(tokenAmounts.second.formatted) &&
     !isAmountExceedsBalance('first') &&
     !isInsufficientCsprForFees() &&
-    quoteData.data,
+    quoteData.data &&
+    !quoteData.error,
   );
 
   const openTokenSelector = useCallback(
@@ -361,13 +362,15 @@ export const useSwapTokens = ({
 
   /**
    * The one bundle a swap may be started from: every field is read off the same quote. The form's
-   * own `tokenAmounts` lag it by the input debounce and must not be used here.
+   * own `tokenAmounts` lag it by the input debounce and must not be used here. `null` while the
+   * latest quote fetch or refresh has failed.
    */
   const quotedTrade = useMemo<ISwapQuotedTrade | null>(() => {
     const quoteResult = quoteData.data;
     const { first, second } = selectedTokens;
 
     if (
+      quoteData.error ||
       !first ||
       !second ||
       !quoteResult?.amountInDecimal ||
@@ -392,7 +395,7 @@ export const useSwapTokens = ({
       path: quoteResult.path,
       quoteType,
     };
-  }, [quoteData.data, quoteType, selectedTokens]);
+  }, [quoteData.data, quoteData.error, quoteType, selectedTokens]);
 
   // `setInitialTokens` takes `(first, second)`; `useTokenPreselection` passes a single
   // `{ first, second }` object — adapt here rather than changing either hook's signature.

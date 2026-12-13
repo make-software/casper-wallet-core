@@ -11,6 +11,8 @@ import { createMockHttpProvider } from '../../../__test-utils__';
 import { SwapRepository } from '../../../data/repositories/swap';
 import {
   isSwapQuoteMismatchError,
+  SwapQuoteMismatchError,
+  SwapQuoteType,
   TradeApiUrl,
   WrappedCsprContractPackageHash,
 } from '../../../domain';
@@ -22,7 +24,7 @@ import {
   stubTokensRepository,
   TEST_PUBLIC_KEY,
 } from '../../../__test-utils__/render-hook';
-import type { IDexToken } from '../../../domain/swap';
+import type { IDexToken, ISwapQuote } from '../../../domain/swap';
 
 const network = 'mainnet' as const;
 
@@ -174,5 +176,119 @@ describe('useSwapTokens quotedTrade against the requested amount', () => {
       firstToken: { amountRaw: '9000000000' },
       secondToken: { amountRaw: '4500000' },
     });
+  });
+});
+
+describe('useSwapTokens after a failed quote refresh', () => {
+  const HASH_IN = 'a'.repeat(64);
+  const HASH_OUT = 'b'.repeat(64);
+  const CEP18_IN = { ...dexToken(HASH_IN, 9), packageHash: HASH_IN } as IDexToken;
+  const CEP18_OUT = { ...dexToken(HASH_OUT, 6), packageHash: HASH_OUT } as IDexToken;
+
+  const QUOTE = {
+    amountIn: '9000000000',
+    amountOut: '4500000',
+    path: [HASH_IN, HASH_OUT],
+    amountInDecimal: '9',
+    amountOutDecimal: '4.5',
+    rate: '0.5',
+    priceImpact: '0.1',
+  };
+
+  const renderRefreshing = () => {
+    let failWith: Error | null = null;
+    const getQuote = jest.fn(async () => {
+      if (failWith) throw failWith;
+
+      return QUOTE as unknown as ISwapQuote;
+    });
+    const deps = makeDeps(null);
+    const swapRepository = stubSwapRepository({
+      getDexTokens: jest.fn().mockResolvedValue([CEP18_IN, CEP18_OUT]),
+      getQuote,
+    });
+    const tokensRepository = stubTokensRepository({
+      getCsprBalance: jest.fn().mockResolvedValue({ liquidBalance: '1000000000000000' }),
+      getTokens: jest
+        .fn()
+        .mockResolvedValue([
+          { contractPackageHash: HASH_IN, balance: '100000000000', decimals: 9 },
+        ]),
+    });
+
+    const rendered = renderHookWithQueryClient(() =>
+      useSwapTokens({
+        network,
+        activePublicKey: TEST_PUBLIC_KEY,
+        slippage: 3,
+        ...deps,
+        swapRepository,
+        tokensRepository,
+      }),
+    );
+
+    return { ...rendered, failNextRefreshWith: (e: Error | null) => (failWith = e) };
+  };
+
+  const enterNine = async (result: ReturnType<typeof renderRefreshing>['result']) => {
+    await act(async () => {
+      result.current.setInitialTokens(CEP18_IN, CEP18_OUT);
+    });
+    await act(async () => {
+      result.current.updateAmount('first', '9');
+    });
+    await waitFor(() => expect(result.current.isFormValid).toBe(true), { timeout: 3000 });
+    expect(result.current.quotedTrade).not.toBeNull();
+  };
+
+  const refresh = async (result: ReturnType<typeof renderRefreshing>['result']) => {
+    await act(async () => {
+      await result.current.quoteData.refetch();
+    });
+  };
+
+  it('gives no quotedTrade and an invalid form while the last refresh failed', async () => {
+    const { result, failNextRefreshWith } = renderRefreshing();
+    await enterNine(result);
+
+    failNextRefreshWith(new Error('trade API unavailable'));
+    await refresh(result);
+
+    await waitFor(() => expect(result.current.quoteData.error).toBeTruthy());
+    expect(result.current.quoteData.data).toBeDefined();
+    expect(result.current.quotedTrade).toBeNull();
+    expect(result.current.isFormValid).toBe(false);
+  });
+
+  it('gives no quotedTrade while the last refresh was a mismatched quote', async () => {
+    const { result, failNextRefreshWith } = renderRefreshing();
+    await enterNine(result);
+
+    failNextRefreshWith(
+      new SwapQuoteMismatchError('9000000000', '8000000000', SwapQuoteType.ExactIn),
+    );
+    await refresh(result);
+
+    await waitFor(() =>
+      expect(isSwapQuoteMismatchError(result.current.quoteData.error)).toBe(true),
+    );
+    expect(result.current.quotedTrade).toBeNull();
+    expect(result.current.isFormValid).toBe(false);
+  });
+
+  it('offers the trade again once a refresh succeeds', async () => {
+    const { result, failNextRefreshWith } = renderRefreshing();
+    await enterNine(result);
+
+    failNextRefreshWith(new Error('trade API unavailable'));
+    await refresh(result);
+    await waitFor(() => expect(result.current.quotedTrade).toBeNull());
+
+    failNextRefreshWith(null);
+    await refresh(result);
+
+    await waitFor(() => expect(result.current.quotedTrade).not.toBeNull());
+    expect(result.current.quoteData.error).toBeNull();
+    expect(result.current.isFormValid).toBe(true);
   });
 });
