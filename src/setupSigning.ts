@@ -25,6 +25,7 @@ export interface ISetupSigningRepositoriesParams extends Pick<
   IDataRepositories,
   'httpDataProvider' | 'accountInfoRepository' | 'tokensRepository' | 'contractPackageRepository'
 > {
+  /** Must match the value given to `setupDataRepositories`: the shared provider sends the credential only to origins configured there. */
   casperWalletApiByEnvUrl: Record<IEnv, string>;
   grpcUrl?: Record<CasperNetwork, string>;
   /**

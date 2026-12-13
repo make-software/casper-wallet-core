@@ -54,7 +54,12 @@ export const setupDataRepositories = ({
   wrappedCsprContractPackageHash = WrappedCsprContractPackageHash,
 }: ISetupDataRepositoriesParams = {}) => {
   const log = logger ?? new Logger();
-  const httpDataProvider = new HttpDataProvider(debug ? log : null);
+  const httpDataProvider = new HttpDataProvider(debug ? log : null, {
+    authorizedOrigins: [
+      ...Object.values(casperWalletApiByNetworkUrl),
+      ...Object.values(casperWalletApiByEnvUrl),
+    ],
+  });
 
   if (httpAuthorizationHeader) {
     httpDataProvider.setAuthHeader(httpAuthorizationHeader);
@@ -81,8 +86,7 @@ export const setupDataRepositories = ({
     httpDataProvider,
     casperWalletApiByNetworkUrl,
   );
-  // Its own provider, without the wallet-API credential: the trade API is a different host, and
-  // `setAuthHeader` writes `Authorization` on the whole apisauce instance rather than per request.
+  // Its own provider: the trade API is a different host and never takes the wallet-API credential.
   const swapRepository = new SwapRepository(
     new HttpDataProvider(debug ? log : null),
     tradeApiByNetworkUrl,
