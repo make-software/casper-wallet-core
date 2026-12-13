@@ -1,8 +1,9 @@
 import axios, { AxiosHeaders, InternalAxiosRequestConfig } from 'axios';
+import type { Transaction } from 'casper-js-sdk';
 
 import { createPrivateKeySigner } from '../index';
 import { setupRepositories } from './setup';
-import { CasperWalletApiByNetworkUrl, TradeApiUrl } from './domain';
+import { CasperWalletApiByEnvUrl, CasperWalletApiByNetworkUrl, TradeApiUrl } from './domain';
 import { CasperTransactionsRepository, TransactionStatusRepository } from './data/repositories';
 
 const mockSetReferrer = jest.fn();
@@ -82,6 +83,39 @@ describe('setupRepositories', () => {
       expect(sent).toHaveLength(2);
       expect(AxiosHeaders.from(sent[0].headers).get('Authorization')).toBe('secret-token');
       expect(AxiosHeaders.from(sent[1].headers).get('Authorization')).toBeUndefined();
+    } finally {
+      axios.defaults.adapter = originalAdapter;
+    }
+  });
+
+  it('sends the credential on the signing half wallet-API call to a custom env URL', async () => {
+    const sent: InternalAxiosRequestConfig[] = [];
+    const originalAdapter = axios.defaults.adapter;
+    axios.defaults.adapter = async config => {
+      sent.push(config);
+      return { data: {}, status: 200, statusText: 'OK', headers: {}, config };
+    };
+
+    try {
+      const repos = setupRepositories({
+        httpAuthorizationHeader: 'secret-token',
+        casperWalletApiByEnvUrl: {
+          ...CasperWalletApiByEnvUrl,
+          PRODUCTION: 'https://env.custom.io',
+        },
+      });
+      const tx = { target: { session: { moduleBytes: new Uint8Array([1, 2, 3]) } } };
+
+      // eslint-disable-next-line dot-notation
+      await repos.txSignatureRequestRepository['_checkIsWasmProxyTx'](
+        tx as unknown as Transaction,
+        false,
+        'PRODUCTION',
+      );
+
+      expect(sent).toHaveLength(1);
+      expect(sent[0].url).toMatch(/^https:\/\/env\.custom\.io\/odra-wasm-proxies\//);
+      expect(AxiosHeaders.from(sent[0].headers).get('Authorization')).toBe('secret-token');
     } finally {
       axios.defaults.adapter = originalAdapter;
     }
