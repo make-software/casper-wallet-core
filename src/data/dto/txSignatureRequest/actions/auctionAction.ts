@@ -7,12 +7,7 @@ import {
   ITxSignatureRequestAuctionAction,
 } from '../../../../domain';
 import { Maybe } from '../../../../typings';
-import {
-  deriveKeyType,
-  getAccountInfoFromMap,
-  knownCsprAmount,
-  UNKNOWN_AMOUNT,
-} from '../../common';
+import { deriveKeyType, getAccountInfoFromMap, knownCsprAmount } from '../../common';
 import { getContractInfo } from '../common';
 import { getTxSignatureRequestArgs } from './argumentsParser';
 import {
@@ -135,7 +130,7 @@ export function getTxSignatureRequestAuctionAction(
         : null;
   const amountFields = spec.amount
     ? knownCsprAmount(tx.args.getByName(spec.amount)!.toString(), csprFiatRate)
-    : UNKNOWN_AMOUNT;
+    : knownCsprAmount('0');
   const consumed = new Set(
     [spec.fromValidator, spec.toValidator, spec.amount, spec.reservations].filter(
       (name): name is string => !!name && name !== TO_SENDER,

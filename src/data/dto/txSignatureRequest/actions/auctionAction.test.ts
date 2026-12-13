@@ -163,11 +163,11 @@ describe('getTxSignatureRequestAuctionAction — per entry point', () => {
 
     expect(action.toValidator).toBe(VALIDATOR_A.toHex());
     expect(action).toMatchObject({
-      amount: 'N/A',
-      decimalAmount: 'N/A',
-      formattedDecimalAmount: 'N/A',
+      amount: '0',
+      decimalAmount: '0',
+      formattedDecimalAmount: '0',
       fiatAmount: '',
-      isAmountUnknown: true,
+      isAmountUnknown: false,
       decimals: 9,
       symbol: 'CSPR',
     });
@@ -181,7 +181,7 @@ describe('getTxSignatureRequestAuctionAction — per entry point', () => {
     expect(action.amount).toBe(AMOUNT);
   });
 
-  it('shows no fiat for an entry point without an amount, even with a rate', () => {
+  it('shows a known zero and no fiat for an entry point that moves no CSPR, even with a rate', () => {
     const tx = auctionContractCall('change_bid_public_key', {
       public_key: pk(VALIDATOR_A),
       new_public_key: pk(VALIDATOR_B),
@@ -197,8 +197,14 @@ describe('getTxSignatureRequestAuctionAction — per entry point', () => {
       false,
     );
 
-    expect(isTxSignatureRequestAuctionAction(action) && action.fiatAmount).toBe('');
-    expect(isTxSignatureRequestAuctionAction(action) && action.isAmountUnknown).toBe(true);
+    if (!isTxSignatureRequestAuctionAction(action)) {
+      throw new Error(`expected AUCTION, got ${action.type}`);
+    }
+    expect(action).toMatchObject({
+      amount: '0',
+      fiatAmount: '',
+      isAmountUnknown: false,
+    });
   });
 
   it('shows the old and new key of change_bid_public_key', () => {

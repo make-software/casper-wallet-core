@@ -231,8 +231,8 @@ export interface ITxSignatureRequestAuctionAction
     > {
   readonly type: 'AUCTION';
   /**
-   * True when the call carries no readable amount; `amount`, `decimalAmount` and
-   * `formattedDecimalAmount` are then `'N/A'` and `fiatAmount` is `''`.
+   * Always false today: an entry point with an amount requires a readable one, and an entry point
+   * that moves no CSPR has a known `amount` of `'0'` and `fiatAmount` `''`.
    */
   readonly isAmountUnknown: boolean;
   readonly entryPoint: string;
