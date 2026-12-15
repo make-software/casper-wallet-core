@@ -39,9 +39,10 @@ export interface ICasperRpcOptions {
    * How the CSPR.cloud proxy allowlist referrer is attached.
    * 'fetch-referrer' — HttpHandler.setReferrer (browsers; forbidden to set the header directly).
    * 'referer-header' — literal `Referer` custom header (React Native; fetch ignores the referrer init).
+   * 'none' — no referrer, for callers that opt out of the proxy header.
    * Default 'fetch-referrer'.
    */
-  referrerMode?: 'fetch-referrer' | 'referer-header';
+  referrerMode?: 'fetch-referrer' | 'referer-header' | 'none';
   authorizationHeader?: string;
 }
 

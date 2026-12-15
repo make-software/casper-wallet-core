@@ -40,7 +40,7 @@ export interface ISetupSigningRepositoriesParams extends Pick<
    */
   dexConfig?: IDexConfig;
   /**
-   * Node-RPC client behavior for casperTransactionsRepository and dexContractRepository.
+   * Node-RPC client behavior for every repository here that calls a node.
    * Browser-safe defaults; mobile passes axios + referer-header.
    */
   rpcOptions?: Omit<ICasperRpcOptions, 'authorizationHeader'>;
@@ -69,6 +69,7 @@ export const setupSigningRepositories = ({
     grpcUrl,
     httpAuthorizationHeader,
     log,
+    rpcOptions,
   );
   const eip712Repository = new EIP712Repository(
     accountInfoRepository,

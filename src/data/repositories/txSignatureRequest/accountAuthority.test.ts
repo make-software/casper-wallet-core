@@ -12,6 +12,7 @@ import {
   CasperWalletApiByNetworkUrl,
   CSPR_API_PROXY_HEADERS,
   GrpcUrl,
+  ICasperRpcOptions,
   ILogger,
 } from '../../../domain';
 import * as dtoModule from '../../dto/txSignatureRequest/TxSignatureRequestDto';
@@ -48,7 +49,11 @@ const fixture = (name: 'unknown-contract' | 'cspr-native-transfer') =>
   JSON.parse(fs.readFileSync(`${FIXTURES}/${name}.json`, 'utf8'));
 const SIGNING_KEY = JSON.parse(fs.readFileSync(`${FIXTURES}/index.json`, 'utf8')).signingKey;
 
-const buildRepo = (httpAuthorizationHeader?: string, log?: ILogger) => {
+const buildRepo = (
+  httpAuthorizationHeader?: string,
+  log?: ILogger,
+  rpcOptions?: Omit<ICasperRpcOptions, 'authorizationHeader'>,
+) => {
   const http = createMockHttpProvider();
   return new TxSignatureRequestRepository(
     http,
@@ -59,6 +64,7 @@ const buildRepo = (httpAuthorizationHeader?: string, log?: ILogger) => {
     GrpcUrl,
     httpAuthorizationHeader,
     log,
+    rpcOptions,
   );
 };
 
@@ -294,10 +300,14 @@ describe('TxSignatureRequestRepository — account authority', () => {
   });
 
   describe('resolver client', () => {
-    const resolverHandler = async (header: string | undefined, withProxyHeader: boolean) => {
+    const resolverHandler = async (
+      header: string | undefined,
+      withProxyHeader: boolean,
+      rpcOptions?: Omit<ICasperRpcOptions, 'authorizationHeader'>,
+    ) => {
       const resolver = resolveWith(false, true);
 
-      await buildRepo(header).prepareSignatureRequest({
+      await buildRepo(header, undefined, rpcOptions).prepareSignatureRequest({
         transactionJson: fixture('unknown-contract'),
         signingPublicKeyHex: SIGNING_KEY,
         withProxyHeader,
@@ -317,6 +327,31 @@ describe('TxSignatureRequestRepository — account authority', () => {
     it('omits the Authorization header and the referrer when not configured', async () => {
       const handler = await resolverHandler(undefined, false);
 
+      expect(handler.headers).toBeUndefined();
+      expect(handler.referrer).toBeUndefined();
+    });
+
+    it('uses the injected handler type and sends the referrer as a header in referer-header mode', async () => {
+      const handler = await resolverHandler('token', true, {
+        handlerType: 'axios',
+        referrerMode: 'referer-header',
+      });
+
+      expect(handler.ctorArgs).toEqual([GrpcUrl.testnet, 'axios']);
+      expect(handler.headers).toEqual({
+        Authorization: 'token',
+        Referer: CSPR_API_PROXY_HEADERS.Referer,
+      });
+      expect(handler.referrer).toBeUndefined();
+    });
+
+    it('omits the Referer header in referer-header mode when the proxy header is off', async () => {
+      const handler = await resolverHandler(undefined, false, {
+        handlerType: 'axios',
+        referrerMode: 'referer-header',
+      });
+
+      expect(handler.ctorArgs).toEqual([GrpcUrl.testnet, 'axios']);
       expect(handler.headers).toBeUndefined();
       expect(handler.referrer).toBeUndefined();
     });

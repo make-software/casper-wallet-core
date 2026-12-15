@@ -55,6 +55,13 @@ usual `CasperTransactionsError` or `DexError`; show your network error for those
   pinned older version, one that cannot be read, or a version-only pin the owner could redirect
   still shows as an unknown contract call.
 
+### Fixed
+
+- Signing requests now read the node with the `rpcOptions` given to `setupRepositories`.
+  Previously they ignored them, so on React Native the CSPR.cloud node answered 401 and the
+  request lost the sender's on-chain account (associated keys, signatures collected). No
+  consumer change. `ICasperRpcOptions.referrerMode` accepts a new value, `'none'`.
+
 ## [Unreleased] — Payment display: pricing modes and custom payment
 
 **Release with the app update.** `formattedPaymentAmount` is now `'N/A'` for Fixed, Prepaid and

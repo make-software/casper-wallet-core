@@ -11,7 +11,7 @@ export const createCasperRpcClient = (url: string, options: ICasperRpcOptions = 
 
   if (referrerMode === 'referer-header') {
     customHeaders.Referer = CSPR_API_PROXY_HEADERS.Referer;
-  } else {
+  } else if (referrerMode === 'fetch-referrer') {
     handler.setReferrer(CSPR_API_PROXY_HEADERS.Referer);
   }
 

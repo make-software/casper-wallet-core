@@ -2,6 +2,7 @@ import {
   CasperNetwork,
   CSPR_API_PROXY_HEADERS,
   DataResponse,
+  ICasperRpcOptions,
   IAccountInfoRepository,
   IContractPackage,
   IContractPackageRepository,
@@ -18,7 +19,6 @@ import {
   TxSignatureRequestErrorType,
 } from '../../../domain';
 import {
-  HttpHandler,
   RpcClient,
   Transaction,
   TransactionError,
@@ -31,6 +31,7 @@ import {
 } from 'casper-js-sdk';
 import { IOdraWasmProxyCloud } from './types';
 import { getCasperNetworkByChainName } from '../../../utils';
+import { createCasperRpcClient } from '../../../utils/casperSdk/rpcClient';
 import {
   createContractEntryPointCaches,
   resolveTxTargetEntryPoint,
@@ -57,6 +58,7 @@ export class TxSignatureRequestRepository implements ITxSignatureRequestReposito
     private _grpcUrl: Record<CasperNetwork, string>,
     private _httpAuthorizationHeader?: string,
     private _log?: ILogger,
+    private _rpcOptions: Omit<ICasperRpcOptions, 'authorizationHeader'> = {},
   ) {}
 
   private _entryPointCache = createContractEntryPointCaches();
@@ -208,17 +210,11 @@ export class TxSignatureRequestRepository implements ITxSignatureRequestReposito
   }
 
   private _createRpcClient(network: CasperNetwork, withProxyHeader: boolean): RpcClient {
-    const handler = new HttpHandler(this._grpcUrl[network], 'fetch');
-
-    if (this._httpAuthorizationHeader) {
-      handler.setCustomHeaders({ Authorization: this._httpAuthorizationHeader });
-    }
-
-    if (withProxyHeader) {
-      handler.setReferrer(CSPR_API_PROXY_HEADERS.Referer);
-    }
-
-    return new RpcClient(handler);
+    return createCasperRpcClient(this._grpcUrl[network], {
+      ...this._rpcOptions,
+      ...(withProxyHeader ? {} : { referrerMode: 'none' }),
+      authorizationHeader: this._httpAuthorizationHeader,
+    });
   }
 
   private async _processContractPackage(
