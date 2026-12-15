@@ -197,34 +197,72 @@ export interface ITxSignatureRequestCasperMarketAction
   readonly collectionName: Maybe<string>;
 }
 
-export type AssociatedKeyChangeKind = 'added' | 'updated' | 'unchanged' | 'omitted' | 'unknown';
-
-export interface IAssociatedKeyChange {
+interface IAssociatedKeyRow {
   /** Account hash, hex without the `account-hash-` prefix. */
   readonly accountHash: string;
+  /** Name, logo and CSPR.name the key's owner chose; unverified, so show `accountHash` with them. */
   readonly accountInfo: Maybe<IAccountInfo>;
-  /** Weight the call sets; null for an `omitted` key. */
-  readonly weight: Maybe<number>;
-  /** Weight on the sender's account now; null when the key is not associated or the state is unknown. */
-  readonly currentWeight: Maybe<number>;
-  readonly kind: AssociatedKeyChangeKind;
 }
 
-export interface IAssociatedKeysThresholdChange {
+/** A key of the call, unchanged or not, when the sender's account state is unknown. */
+export interface IAssociatedKeyUnknown extends IAssociatedKeyRow {
+  readonly kind: 'unknown';
+  readonly weight: number;
+  readonly currentWeight: null;
+}
+
+/** A key of the call that is not associated with the sender's account now. */
+export interface IAssociatedKeyAdded extends IAssociatedKeyRow {
+  readonly kind: 'added';
+  readonly weight: number;
+  readonly currentWeight: null;
+}
+
+/** A key of the call that is associated now; `updated` when the weights differ. */
+export interface IAssociatedKeyKept extends IAssociatedKeyRow {
+  readonly kind: 'updated' | 'unchanged';
+  readonly weight: number;
+  readonly currentWeight: number;
+}
+
+/** A key associated now and absent from the call; the call may remove it. */
+export interface IAssociatedKeyOmitted extends IAssociatedKeyRow {
+  readonly kind: 'omitted';
+  readonly weight: null;
+  readonly currentWeight: number;
+}
+
+/** `weight` is set by the call; `currentWeight` is the weight on the sender's account now. */
+export type IAssociatedKeyChange =
+  IAssociatedKeyUnknown | IAssociatedKeyAdded | IAssociatedKeyKept | IAssociatedKeyOmitted;
+
+export type AssociatedKeyChangeKind = IAssociatedKeyChange['kind'];
+
+export interface IAssociatedKeysThresholdChange<
+  CurrentValue extends Maybe<number> = Maybe<number>,
+> {
   readonly value: number;
   /** Null when the sender's account state is unknown. */
-  readonly currentValue: Maybe<number>;
+  readonly currentValue: CurrentValue;
 }
 
-/** A decoded `set_associated_keys` call compared with the sender's account on chain. */
-export interface IAssociatedKeysUpdate {
-  /** Keys of the call in call order, then `omitted` keys: associated now and absent from the call. */
-  readonly keys: IAssociatedKeyChange[];
-  readonly deploymentThreshold: IAssociatedKeysThresholdChange;
-  readonly keyManagementThreshold: IAssociatedKeysThresholdChange;
-  /** False when the node did not return the sender's account: every key is `unknown`, none `omitted`. */
-  readonly isCurrentStateKnown: boolean;
-}
+/** A decoded `set_associated_keys` call, compared with the sender's account when `isCurrentStateKnown`. */
+export type IAssociatedKeysUpdate =
+  | {
+      /** Keys of the call in call order. */
+      readonly keys: readonly IAssociatedKeyUnknown[];
+      readonly deploymentThreshold: IAssociatedKeysThresholdChange<null>;
+      readonly keyManagementThreshold: IAssociatedKeysThresholdChange<null>;
+      /** False when the node did not return the sender's account. */
+      readonly isCurrentStateKnown: false;
+    }
+  | {
+      /** Keys of the call in call order, then `omitted` keys in the account's order. */
+      readonly keys: readonly Exclude<IAssociatedKeyChange, IAssociatedKeyUnknown>[];
+      readonly deploymentThreshold: IAssociatedKeysThresholdChange<number>;
+      readonly keyManagementThreshold: IAssociatedKeysThresholdChange<number>;
+      readonly isCurrentStateKnown: true;
+    };
 
 export interface ITxSignatureRequestAssociatedKeysAction
   extends ITxSignatureRequestAction, Pick<IAssociatedKeysDeploy, 'contractName'> {

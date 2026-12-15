@@ -4,9 +4,12 @@ import {
   Args,
   CasperNetworkName,
   CLTypeKey,
+  CLTypeString,
+  CLTypeUInt32,
   CLTypeUInt8,
   CLValue,
   ContractCallBuilder,
+  EntryPointType,
   Key,
   PublicKey,
   StateGetAccountInfo,
@@ -15,6 +18,7 @@ import {
 
 import { TxSignatureRequestDto, type TxSignatureRequestDtoProps } from '../TxSignatureRequestDto';
 import { isTxSignatureRequestAssociatedKeysAction } from '../../../../utils';
+import { IAccountInfo } from '../../../../domain';
 
 const FIXTURES_DIR = path.resolve(
   __dirname,
@@ -65,8 +69,8 @@ const buildTx = (entryPoint: string, args: Record<string, CLValue>, legacy = fal
   return Transaction.fromJSON(JSON.parse(JSON.stringify(tx)));
 };
 
-const actionOf = (tx: Transaction, overrides: Partial<TxSignatureRequestDtoProps> = {}) => {
-  const { action } = new TxSignatureRequestDto({
+const requestOf = (tx: Transaction, overrides: Partial<TxSignatureRequestDtoProps> = {}) =>
+  new TxSignatureRequestDto({
     tx,
     network: 'testnet',
     signingPublicKeyHex: SENDER,
@@ -78,6 +82,9 @@ const actionOf = (tx: Transaction, overrides: Partial<TxSignatureRequestDtoProps
     isWasmProxyOnApi: false,
     ...overrides,
   });
+
+const actionOf = (tx: Transaction, overrides: Partial<TxSignatureRequestDtoProps> = {}) => {
+  const { action } = requestOf(tx, overrides);
 
   if (!isTxSignatureRequestAssociatedKeysAction(action)) {
     throw new Error(`expected ASSOCIATED_KEYS, got ${action.type}`);
@@ -169,6 +176,15 @@ describe('getTxSignatureRequestAssociatedKeysAction', () => {
       CLValue.newCLKey(Key.newKey(`hash-${KEY_B}`)),
     ]);
     const action = actionOf(buildTx('set_associated_keys', setKeysArgs({ keys: mixedKeys })));
+
+    expect(action.keysUpdate).toBeNull();
+  });
+
+  it.each([
+    ['keys', { keys: CLValue.newCLList(CLTypeString, []), weights: weights([]) }],
+    ['weights', { keys: accountKeys([]), weights: CLValue.newCLList(CLTypeUInt32, []) }],
+  ])('returns no keys update when an empty %s list declares another element type', (_, lists) => {
+    const action = actionOf(buildTx('set_associated_keys', setKeysArgs(lists)));
 
     expect(action.keysUpdate).toBeNull();
   });
@@ -279,11 +295,33 @@ describe('getTxSignatureRequestAssociatedKeysAction — comparison with the send
 
   it('gives each threshold its current value', () => {
     const { keysUpdate } = actionOf(setKeys([[SENDER_HASH, 1]]), {
-      rpcAccountInfo: accountState([[SENDER_HASH, 1]], { deployment: 1, keyManagement: 1 }),
+      rpcAccountInfo: accountState([[SENDER_HASH, 1]], { deployment: 1, keyManagement: 4 }),
     });
 
     expect(keysUpdate?.deploymentThreshold).toEqual({ value: 2, currentValue: 1 });
-    expect(keysUpdate?.keyManagementThreshold).toEqual({ value: 3, currentValue: 1 });
+    expect(keysUpdate?.keyManagementThreshold).toEqual({ value: 3, currentValue: 4 });
+  });
+
+  it('labels named and omitted keys from the account info map', () => {
+    const info = (accountHash: string, name: string): IAccountInfo => ({
+      id: accountHash,
+      accountHash,
+      publicKey: '',
+      name,
+      brandingLogo: null,
+      csprName: null,
+      csprNameExpiresAt: null,
+      explorerLink: null,
+    });
+    const { keysUpdate } = actionOf(setKeys([[KEY_A, 1]]), {
+      rpcAccountInfo: accountState([[KEY_B, 1]]),
+      accountInfoMap: { [KEY_A]: info(KEY_A, 'Alice'), [KEY_B]: info(KEY_B, 'Bob') },
+    });
+
+    expect(keysUpdate?.keys.map(key => [key.kind, key.accountInfo?.name])).toEqual([
+      ['added', 'Alice'],
+      ['omitted', 'Bob'],
+    ]);
   });
 
   it('marks both rows of a duplicated new key added', () => {
@@ -312,5 +350,30 @@ describe('getTxSignatureRequestAssociatedKeysAction — comparison with the send
     expect(
       actionOf(tx, { rpcAccountInfo: accountState([[SENDER_HASH, 1]]) }).keysUpdate,
     ).toBeNull();
+  });
+});
+
+describe('associated-keys account authority', () => {
+  const authorityOf = (tx: Transaction) =>
+    requestOf(tx, { targetEntryPointType: EntryPointType.Caller }).accountAuthority;
+
+  it('raises no authority warning for a decoded set_associated_keys call', () => {
+    expect(authorityOf(buildTx('set_associated_keys', setKeysArgs()))).toEqual([]);
+  });
+
+  it.each([
+    ['an extra argument', setKeysArgs({ memo: CLValue.newCLString('x') })],
+    ['weights of another type', setKeysArgs({ weights: CLValue.newCLString('\u0001') })],
+  ])('warns about the caller entry point when the call has %s', (_, args) => {
+    expect(authorityOf(buildTx('set_associated_keys', args))).toEqual(['callerEntryPoint']);
+  });
+
+  it('warns about the caller entry point for another entry point of the contract', () => {
+    const tx = buildTx('add_associated_key', {
+      account: CLValue.newCLKey(Key.newKey(`account-hash-${KEY_A}`)),
+      weight: CLValue.newCLUint8(255),
+    });
+
+    expect(authorityOf(tx)).toEqual(['callerEntryPoint']);
   });
 });

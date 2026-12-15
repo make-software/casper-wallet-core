@@ -1,8 +1,8 @@
-import { Account, CLValue, Transaction, TypeID } from 'casper-js-sdk';
+import { Account, CLTypeList, CLValue, Transaction, TypeID } from 'casper-js-sdk';
 import { Maybe } from '../../../../typings';
 import {
   IAccountInfo,
-  IAssociatedKeyChange,
+  IAssociatedKeyOmitted,
   IAssociatedKeysUpdate,
   IContractPackage,
   ITxSignatureRequestAssociatedKeysAction,
@@ -13,6 +13,8 @@ import { getTxSignatureRequestArgs } from './argumentsParser';
 
 const SET_KEYS_ENTRY_POINT = 'set_associated_keys';
 const SET_KEYS_ARG_NAMES = ['deployment_threshold', 'key_management_threshold', 'keys', 'weights'];
+
+type UnknownStateUpdate = Extract<IAssociatedKeysUpdate, { isCurrentStateKnown: false }>;
 
 export function getTxSignatureRequestAssociatedKeysAction(
   tx: Transaction,
@@ -70,11 +72,11 @@ function getKeysUpdate(
       return null;
     }
 
-    const update: IAssociatedKeysUpdate = {
+    const update: UnknownStateUpdate = {
       keys: accountHashes.map((accountHash, index) => ({
         accountHash: accountHash as string,
         accountInfo: getAccountInfoFromMap(accountInfoMap, accountHash as string, 'accountHash'),
-        weight: keyWeights[index],
+        weight: keyWeights[index] as number,
         currentWeight: null,
         kind: 'unknown',
       })),
@@ -94,7 +96,11 @@ function readU8(value: CLValue | undefined): Maybe<number> {
 }
 
 function readList(value: CLValue | undefined, elementType: TypeID): Maybe<CLValue[]> {
-  if (value?.type.getTypeID() !== TypeID.List || !value.list) {
+  if (
+    !(value?.type instanceof CLTypeList) ||
+    value.type.elementsType.getTypeID() !== elementType ||
+    !value.list
+  ) {
     return null;
   }
 
@@ -104,7 +110,7 @@ function readList(value: CLValue | undefined, elementType: TypeID): Maybe<CLValu
 }
 
 function compareWithAccount(
-  update: IAssociatedKeysUpdate,
+  update: UnknownStateUpdate,
   senderAccount: Maybe<Account>,
   accountInfoMap: Record<string, IAccountInfo>,
 ): IAssociatedKeysUpdate {
@@ -117,20 +123,23 @@ function compareWithAccount(
   );
   const requested = new Set(update.keys.map(key => key.accountHash));
 
-  const compared = update.keys.map<IAssociatedKeyChange>(key => {
-    const currentWeight = current.get(key.accountHash) ?? null;
+  const compared = update.keys.map(({ accountHash, accountInfo, weight }) => {
+    const currentWeight = current.get(accountHash);
 
-    return {
-      ...key,
-      currentWeight,
-      kind:
-        currentWeight === null ? 'added' : currentWeight === key.weight ? 'unchanged' : 'updated',
-    };
+    return currentWeight === undefined
+      ? { accountHash, accountInfo, weight, currentWeight: null, kind: 'added' as const }
+      : {
+          accountHash,
+          accountInfo,
+          weight,
+          currentWeight,
+          kind: currentWeight === weight ? ('unchanged' as const) : ('updated' as const),
+        };
   });
 
   const omitted = [...current.entries()]
     .filter(([accountHash]) => !requested.has(accountHash))
-    .map<IAssociatedKeyChange>(([accountHash, currentWeight]) => ({
+    .map<IAssociatedKeyOmitted>(([accountHash, currentWeight]) => ({
       accountHash,
       accountInfo: getAccountInfoFromMap(accountInfoMap, accountHash, 'accountHash'),
       weight: null,
@@ -141,11 +150,11 @@ function compareWithAccount(
   return {
     keys: [...compared, ...omitted],
     deploymentThreshold: {
-      ...update.deploymentThreshold,
+      value: update.deploymentThreshold.value,
       currentValue: senderAccount.actionThresholds.deployment,
     },
     keyManagementThreshold: {
-      ...update.keyManagementThreshold,
+      value: update.keyManagementThreshold.value,
       currentValue: senderAccount.actionThresholds.keyManagement,
     },
     isCurrentStateKnown: true,
