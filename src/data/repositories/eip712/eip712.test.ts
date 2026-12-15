@@ -171,6 +171,17 @@ describe('EIP712Repository', () => {
     expect(result.digest).toBe(EXPECTED_DIGEST);
   });
 
+  it('signDigest refuses a digest that is not 32 bytes, keeping the EIP712Error', () => {
+    const key = PrivateKey.fromHex('11'.repeat(32), KeyAlgorithm.SECP256K1);
+    expect(() => repo.signDigest({ privateKey: key, digest: '0x' + 'ab'.repeat(31) })).toThrow(
+      expect.objectContaining({
+        name: 'EIP712Error',
+        type: 'signDigest',
+        errorCode: 'INVALID_PARAMS',
+      }),
+    );
+  });
+
   it('signTypedData computes then signs', () => {
     const key = PrivateKey.fromHex('11'.repeat(32), KeyAlgorithm.SECP256K1);
     const result = repo.signTypedData({ typedData: TYPED_DATA, privateKey: key });
@@ -353,9 +364,10 @@ describe('EIP712Repository', () => {
     const err = new Error('network');
     jest.spyOn(accountInfoRepository, 'getAccountsInfo').mockRejectedValue(err);
     jest.spyOn(contractPackageRepository, 'getContractPackage').mockResolvedValue(pkg);
-    jest
-      .spyOn(accountInfoRepository, 'accountsInfoMapCache', 'get')
+    const scoped = jest
+      .spyOn(accountInfoRepository, 'getAccountsInfoMapCache')
       .mockReturnValue({ [accountInfo.accountHash]: accountInfo });
+    const deprecated = jest.spyOn(accountInfoRepository, 'accountsInfoMapCache', 'get');
 
     const req = await r.prepareSignatureRequest({
       typedData: TYPED_DATA,
@@ -370,6 +382,10 @@ describe('EIP712Repository', () => {
       err,
       expect.stringContaining('getAccountsInfo'),
     );
+    expect(scoped).toHaveBeenCalledWith(
+      validationModule.resolveTypedDataEIP712Network(TYPED_DATA.domain),
+    );
+    expect(deprecated).not.toHaveBeenCalled();
   });
 
   it('keeps accounts when only getContractPackage throws (independent catches)', async () => {

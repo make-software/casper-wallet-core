@@ -13,7 +13,7 @@ import {
   IGetAccountsBalancesParams,
   CasperNetwork,
 } from '../../../domain';
-import type { IHttpDataProvider } from '../../../domain';
+import type { IHttpDataProvider, ILogger } from '../../../domain';
 import { AccountsInfoDto } from '../../dto/accountInfo';
 import { CsprBalanceDto } from '../../dto/tokens';
 import { ICloudResolveFromCsprNameResponse, IGetAccountsInfoResponse } from './types';
@@ -25,19 +25,49 @@ import { ICloudTransactionFeedItem } from '../deploys';
 
 export * from './types';
 
+type AccountInfoCacheKey = `${CasperNetwork}:${string}`;
+
 export class AccountInfoRepository implements IAccountInfoRepository {
   constructor(
     private _httpProvider: IHttpDataProvider,
     private _casperWalletApiUrl: Record<CasperNetwork, string>,
+    private _log?: ILogger,
   ) {}
 
-  private _accountsInfoMapCache = new LRUCache<string, IAccountInfo>({
+  private _accountsInfoMapCache = new LRUCache<AccountInfoCacheKey, IAccountInfo>({
     max: 1000,
     ttl: 1000 * 60 * 10,
   });
 
+  /** @deprecated Use `getAccountsInfoMapCache(network)`. */
   get accountsInfoMapCache(): Record<string, IAccountInfo> {
-    return Object.fromEntries(this._accountsInfoMapCache.entries());
+    return Object.fromEntries(
+      [...this._accountsInfoMapCache.entries()]
+        .reverse()
+        .map(([key, info]) => [this._parseCacheKey(key).accountHash, info]),
+    );
+  }
+
+  getAccountsInfoMapCache(network: CasperNetwork): Record<string, IAccountInfo> {
+    return Object.fromEntries(
+      [...this._accountsInfoMapCache.entries()]
+        .map(([key, info]) => ({ ...this._parseCacheKey(key), info }))
+        .filter(entry => entry.network === network)
+        .map(({ accountHash, info }) => [accountHash, info]),
+    );
+  }
+
+  private _cacheKey(network: CasperNetwork, accountHash: string): AccountInfoCacheKey {
+    return `${network}:${accountHash}`;
+  }
+
+  private _parseCacheKey(key: AccountInfoCacheKey) {
+    const separator = key.indexOf(':');
+
+    return {
+      network: key.slice(0, separator) as CasperNetwork,
+      accountHash: key.slice(separator + 1),
+    };
   }
 
   async getAccountsInfo({
@@ -47,7 +77,7 @@ export class AccountInfoRepository implements IAccountInfoRepository {
   }: IGetAccountsInfoParams): Promise<Record<string, IAccountInfo>> {
     try {
       const accountsHashesForFetch = accountHashes.filter(
-        hash => !this._accountsInfoMapCache.has(hash),
+        hash => !this._accountsInfoMapCache.has(this._cacheKey(network, hash)),
       );
 
       const resp = await this._httpProvider.post<DataResponse<IGetAccountsInfoResponse[]>>({
@@ -61,7 +91,13 @@ export class AccountInfoRepository implements IAccountInfoRepository {
 
       const remoteAccountsInfo =
         resp?.data
-          .map(acc => AccountsInfoDto.fromGetAccountsInfoResponse(network, acc))
+          .map(acc =>
+            this._reportDroppedPublicKey(
+              acc.public_key,
+              AccountsInfoDto.fromGetAccountsInfoResponse(network, acc),
+              'getAccountsInfo',
+            ),
+          )
           .reduce<Record<string, IAccountInfo>>(
             (acc, cur) => ({
               ...acc,
@@ -71,14 +107,17 @@ export class AccountInfoRepository implements IAccountInfoRepository {
           ) ?? {};
 
       Object.entries(remoteAccountsInfo).forEach(([key, accInfo]) => {
-        const existing = this._accountsInfoMapCache.get(key);
-        this._accountsInfoMapCache.set(key, existing ? deepmerge(existing, accInfo) : accInfo);
+        const cacheKey = this._cacheKey(network, key);
+        const existing = this._accountsInfoMapCache.get(cacheKey);
+        this._accountsInfoMapCache.set(cacheKey, existing ? deepmerge(existing, accInfo) : accInfo);
       });
 
       return accountHashes.reduce<Record<string, IAccountInfo>>(
         (acc, hash) => ({
           ...acc,
-          [hash]: remoteAccountsInfo[hash] ?? this._accountsInfoMapCache.get(hash),
+          [hash]:
+            remoteAccountsInfo[hash] ??
+            this._accountsInfoMapCache.get(this._cacheKey(network, hash)),
         }),
         {},
       );
@@ -136,7 +175,11 @@ export class AccountInfoRepository implements IAccountInfoRepository {
 
       return isExpired(resp?.data?.expires_at)
         ? null
-        : AccountsInfoDto.fromCsprNameResolution(network, resp?.data);
+        : this._reportDroppedPublicKey(
+            resp?.data?.resolved_public_key,
+            AccountsInfoDto.fromCsprNameResolution(network, resp?.data),
+            'resolveAccountFromCsprName',
+          );
     } catch (e) {
       if (e instanceof HttpClientNotFoundError) {
         return null;
@@ -191,12 +234,28 @@ export class AccountInfoRepository implements IAccountInfoRepository {
     const remoteAccountsInfo = { ...remoteCallerAccountsInfo, ...remoteResultsAccountsInfo };
 
     Object.entries(remoteAccountsInfo).forEach(([key, accInfo]) => {
-      const existing = this._accountsInfoMapCache.get(key);
-      this._accountsInfoMapCache.set(key, existing ? deepmerge(existing, accInfo) : accInfo);
+      const cacheKey = this._cacheKey(network, key);
+      const existing = this._accountsInfoMapCache.get(cacheKey);
+      this._accountsInfoMapCache.set(cacheKey, existing ? deepmerge(existing, accInfo) : accInfo);
     });
 
     return remoteAccountsInfo;
   };
+
+  private _reportDroppedPublicKey(
+    apiPublicKey: Maybe<string> | undefined,
+    accountInfo: AccountsInfoDto,
+    source: string,
+  ): AccountsInfoDto {
+    if (apiPublicKey && !accountInfo.publicKey) {
+      this._log?.reportError(
+        new Error(`API public key ${apiPublicKey} does not hash to ${accountInfo.accountHash}`),
+        `AccountInfoRepository.${source}: dropped mismatched public key`,
+      );
+    }
+
+    return accountInfo;
+  }
 
   private _processError(e: unknown, type: keyof IAccountInfoRepository): never {
     if (isAccountInfoError(e)) {

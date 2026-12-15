@@ -89,6 +89,10 @@ export const getDecimalTokenBalance = (
   }
 };
 
+/**
+ * Formats a token amount with `en-US` grouping, floored to `roundDecimals` places, exactly at any
+ * magnitude. A positive amount that floors to zero returns a `<0.00…1` marker rather than `'0'`.
+ */
 export const formatTokenBalance = (
   balance: string | number,
   decimals: number,
@@ -100,13 +104,18 @@ export const formatTokenBalance = (
     return defaultBalance;
   }
 
-  return new Decimal(isDecimalBalance ? balance : getDecimalTokenBalance(balance, decimals))
-    .toDecimalPlaces(roundDecimals, Decimal.ROUND_FLOOR)
-    .toNumber()
-    .toLocaleString('en-US', {
-      maximumFractionDigits: roundDecimals,
-      minimumFractionDigits: 0,
-    });
+  const value = new Decimal(isDecimalBalance ? balance : getDecimalTokenBalance(balance, decimals));
+  const floored = value.toDecimalPlaces(roundDecimals, Decimal.ROUND_FLOOR);
+
+  if (floored.isZero() && value.greaterThan(0)) {
+    return roundDecimals > 0 ? `<0.${'0'.repeat(roundDecimals - 1)}1` : '<1';
+  }
+
+  const [integerPart, fractionPart = ''] = floored.abs().toFixed().split('.');
+  const groupedInteger = integerPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const fraction = fractionPart.replace(/0+$/, '');
+
+  return `${floored.isNegative() ? '-' : ''}${groupedInteger}${fraction ? `.${fraction}` : ''}`;
 };
 
 export const formatFiatAmountToTokenAmount = (

@@ -24,7 +24,7 @@ describe('TokenDto', () => {
     expect(dto.currency).toBe('USD');
   });
 
-  it('marks CSPR-symbol tokens as native', () => {
+  it('never marks an API token as native, even with the CSPR symbol', () => {
     const dto = new TokenDto('mainnet', {
       metadata: {
         decimals: 9,
@@ -34,7 +34,7 @@ describe('TokenDto', () => {
         total_supply_uref: '',
       },
     });
-    expect(dto.isNative).toBe(true);
+    expect(dto.isNative).toBe(false);
   });
 
   it('handles missing market data', () => {
@@ -44,6 +44,55 @@ describe('TokenDto', () => {
     expect(dto.marketDataProvider).toBeNull();
     expect(dto.marketDataProviderUrl).toBeNull();
   });
+
+  it.each([19, 2.5, -1])(
+    'shows the raw balance and no fiat for untrusted decimals %s',
+    decimals => {
+      const dto = new TokenDto('mainnet', {
+        balance: '123456',
+        metadata: { decimals, symbol: 'BAD' },
+        token_market_data: [{ dex_id: 1, latest_rate: 1 }],
+      } as never);
+
+      expect(dto).toMatchObject({
+        decimals,
+        decimalBalance: '123456',
+        formattedDecimalBalance: '123,456',
+        fiatBalance: '',
+        formattedFiatBalance: '',
+      });
+    },
+  );
+
+  it.each([
+    [0, '123456'],
+    [18, '0.000000000000123456'],
+  ])('scales with decimals %s', (decimals, decimalBalance) => {
+    const dto = new TokenDto('mainnet', {
+      balance: '123456',
+      metadata: { decimals, symbol: 'OK' },
+    } as never);
+
+    expect(dto.decimalBalance).toBe(decimalBalance);
+  });
+
+  it.each([
+    [9, '10000000000', '20', '$20'],
+    [0, '123456', '246912', '$246,912'],
+    [18, '5000000000000000000', '10', '$10'],
+  ])(
+    'shows a fiat balance for trusted decimals %s',
+    (decimals, balance, fiatBalance, formattedFiatBalance) => {
+      const dto = new TokenDto('mainnet', {
+        balance,
+        metadata: { decimals, symbol: 'OK' },
+        token_market_data: [{ dex_id: 1, latest_rate: 2 }],
+      } as never);
+
+      expect(dto.fiatBalance).toBe(fiatBalance);
+      expect(dto.formattedFiatBalance).toBe(formattedFiatBalance);
+    },
+  );
 
   it('picks the lowest dex_id token_market_data entry', () => {
     const dto = new TokenDto('mainnet', {

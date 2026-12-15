@@ -27,10 +27,26 @@ import {
   TransportAvailabilityCheck,
   TransportCreator,
 } from '../../domain';
-import { delay } from '../../utils/common';
+import { assertFallbackEquivalent } from '../../utils/casperSdk/fallback-equivalence';
+import { delay, isKeysEqual } from '../../utils/common';
 
 const CONNECTION_TIMEOUT_MS = 60000;
 const CONNECTION_POLL_INTERVAL = 3000;
+
+const isValidLedgerAccountIndex = (index: unknown): index is number =>
+  Number.isInteger(index) && (index as number) >= 0 && (index as number) < 2 ** 31;
+
+const parseLedgerAppMajor = (appVersion?: string): number => {
+  const major = Number(appVersion?.split('.')[0]);
+  return Number.isInteger(major) ? major : 2;
+};
+
+const takeRS = (signatureRSV: Buffer): Buffer | null =>
+  signatureRSV.length === 65
+    ? signatureRSV.subarray(0, 64)
+    : signatureRSV.length === 64
+      ? signatureRSV
+      : null;
 
 // Registered at https://github.com/satoshilabs/slips/blob/master/slip-0044.md
 const CSPR_COIN_INDEX = 506;
@@ -356,53 +372,19 @@ export class CasperLedgerService implements ICasperLedgerService {
     tryRestoreConnection?: () => Promise<void>,
   ): Promise<SignResult> {
     try {
-      if (account.index === undefined) {
-        this.#processError({ status: LedgerEventStatus.InvalidIndex });
-      }
+      const txHash = tx.hash.toHex();
 
-      if (!this.#ledgerConnected && tryRestoreConnection) {
-        this.#ledgerEventStatusSubject.next({
-          status: LedgerEventStatus.WaitingResponseFromDevice,
-        });
-        await tryRestoreConnection();
-      }
-
-      await this.#checkConnection(account.index);
+      const { accountPath, publicKey } = await this.#preflight(account, tryRestoreConnection, {
+        status: LedgerEventStatus.SignatureFailed,
+        txHash,
+      });
 
       const appInfo = await this.#ledgerApp?.getAppInfo();
-      const appSupportsTransactionV1 = Number(appInfo?.appVersion?.[0] ?? 2) > 2;
+      const appSupportsTransactionV1 = parseLedgerAppMajor(appInfo?.appVersion) > 2;
 
       if (!appSupportsTransactionV1 && !tx.getDeploy()) {
         this.#processError({
           status: LedgerEventStatus.TransactionForOldAppVersion,
-        });
-      }
-
-      const txHash = tx.hash.toHex();
-
-      const devicePk =
-        account.index !== undefined
-          ? await this.#ledgerApp?.getAddressAndPubKey(this.#getAccountPath(account.index))
-          : undefined;
-      await this.#processDelayAfterAction();
-
-      if (!devicePk) {
-        this.#processError({
-          status: LedgerEventStatus.SignatureFailed,
-          error: 'Could not retrieve key by index from device',
-          publicKey: account.publicKey,
-          txHash,
-        });
-      }
-
-      const keyFromDevice: string = this.#encodePublicKey(devicePk.publicKey);
-
-      if (account.publicKey !== keyFromDevice) {
-        this.#processError({
-          status: LedgerEventStatus.SignatureFailed,
-          error: 'Signing key not found on Ledger device. Signature process failed',
-          publicKey: account.publicKey,
-          txHash,
         });
       }
 
@@ -413,7 +395,6 @@ export class CasperLedgerService implements ICasperLedgerService {
       });
 
       let result: ILedgerSignResponse | undefined;
-      const accountPath = this.#getAccountPath(account.index);
 
       if (appSupportsTransactionV1) {
         if (tx.getDeploy()?.session?.isModuleBytes()) {
@@ -428,7 +409,7 @@ export class CasperLedgerService implements ICasperLedgerService {
           );
         }
 
-        supportsTransactionV1Cb?.(account.publicKey, true);
+        this.#notifyCallback(supportsTransactionV1Cb, publicKey, true);
       } else {
         const deploy = tx.getDeploy();
 
@@ -448,7 +429,7 @@ export class CasperLedgerService implements ICasperLedgerService {
           );
         }
 
-        supportsTransactionV1Cb?.(account.publicKey, false);
+        this.#notifyCallback(supportsTransactionV1Cb, publicKey, false);
       }
 
       await this.#processDelayAfterAction();
@@ -480,9 +461,16 @@ export class CasperLedgerService implements ICasperLedgerService {
         });
       }
 
-      // remove V byte if included
-      const patchedSignature =
-        result.signatureRSV.length > 64 ? result.signatureRSV.subarray(0, 64) : result.signatureRSV;
+      const patchedSignature = takeRS(result.signatureRSV);
+
+      if (!patchedSignature) {
+        this.#processError({
+          status: LedgerEventStatus.SignatureFailed,
+          error: `Unexpected signature length ${result.signatureRSV.length}`,
+          publicKey: account.publicKey,
+          txHash,
+        });
+      }
 
       const prefixedSignatureHex = `02${patchedSignature.toString('hex')}`;
 
@@ -529,7 +517,11 @@ export class CasperLedgerService implements ICasperLedgerService {
     supportsTransactionV1Cb?: (publicKey: string, supports: boolean) => Promise<void>,
     tryRestoreConnection?: () => Promise<void>,
   ): Promise<Transaction> {
-    if (account.index === undefined) {
+    if (fallbackTxFromDeploy) {
+      assertFallbackEquivalent(tx, fallbackTxFromDeploy);
+    }
+
+    if (!isValidLedgerAccountIndex(account.index)) {
       this.#processError({ status: LedgerEventStatus.InvalidIndex });
     }
 
@@ -543,15 +535,12 @@ export class CasperLedgerService implements ICasperLedgerService {
     await this.#checkConnection(account.index);
 
     const appInfo = await this.#ledgerApp?.getAppInfo();
-    const appSupportsTransactionV1 = Number(appInfo?.appVersion?.[0] ?? 2) > 2;
+    const appSupportsTransactionV1 = parseLedgerAppMajor(appInfo?.appVersion) > 2;
 
     if (appSupportsTransactionV1) {
       const resp = await this.signTransaction(tx, account, supportsTransactionV1Cb);
 
-      tx.setSignature(
-        HexBytes.fromHex(resp.prefixedSignatureHex).bytes,
-        PublicKey.fromHex(account.publicKey),
-      );
+      this.#attachVerifiedSignature(tx, resp.prefixedSignatureHex, account.publicKey);
 
       return tx;
     } else {
@@ -567,12 +556,49 @@ export class CasperLedgerService implements ICasperLedgerService {
         supportsTransactionV1Cb,
       );
 
-      fallbackTxFromDeploy.setSignature(
-        HexBytes.fromHex(resp.prefixedSignatureHex).bytes,
-        PublicKey.fromHex(account.publicKey),
+      this.#attachVerifiedSignature(
+        fallbackTxFromDeploy,
+        resp.prefixedSignatureHex,
+        account.publicKey,
       );
 
       return fallbackTxFromDeploy;
+    }
+  }
+
+  #notifyCallback(
+    callback: ((publicKey: string, supports: boolean) => Promise<void>) | undefined,
+    publicKey: string,
+    supports: boolean,
+  ): void {
+    const report = (e: unknown) => {
+      try {
+        this.#options.onCallbackError?.(e);
+      } catch {
+        // The hook's own failure must not cost a signature the device already produced.
+      }
+    };
+
+    try {
+      Promise.resolve(callback?.(publicKey, supports)).catch(report);
+    } catch (e) {
+      report(e);
+    }
+  }
+
+  #attachVerifiedSignature(signed: Transaction, prefixedSignatureHex: string, publicKey: string) {
+    signed.setSignature(HexBytes.fromHex(prefixedSignatureHex).bytes, PublicKey.fromHex(publicKey));
+
+    try {
+      signed.validate();
+    } catch (e) {
+      (signed.getDeploy() ?? signed.getTransactionV1())?.approvals.pop();
+      this.#processError({
+        status: LedgerEventStatus.SignatureFailed,
+        error: `Signed transaction does not verify: ${e instanceof Error ? e.message : String(e)}`,
+        publicKey,
+        txHash: signed.hash.toHex(),
+      });
     }
   }
 
@@ -583,18 +609,9 @@ export class CasperLedgerService implements ICasperLedgerService {
     tryRestoreConnection?: () => Promise<void>,
   ): Promise<Pick<SignResult, 'signature' | 'signatureHex'>> {
     try {
-      if (account.index === undefined) {
-        this.#processError({ status: LedgerEventStatus.InvalidIndex });
-      }
-
-      if (!this.#ledgerConnected && tryRestoreConnection) {
-        this.#ledgerEventStatusSubject.next({
-          status: LedgerEventStatus.WaitingResponseFromDevice,
-        });
-        await tryRestoreConnection();
-      }
-
-      await this.#checkConnection(account.index);
+      const { accountPath } = await this.#preflight(account, tryRestoreConnection, {
+        status: LedgerEventStatus.MsgSignatureFailed,
+      });
 
       const prefixedMessage = Buffer.from(`Casper Message:\n${message}`, 'utf-8');
       const hashedMessage = Buffer.from(blake2b(prefixedMessage, { dkLen: 32 })).toString('hex');
@@ -608,7 +625,6 @@ export class CasperLedgerService implements ICasperLedgerService {
 
       this.#transport?.setExchangeTimeout(10000);
 
-      const accountPath = this.#getAccountPath(account.index);
       const result: ILedgerSignResponse | undefined = await this.#exchange(() =>
         this.#ledgerApp?.signMessage(accountPath, prefixedMessage),
       );
@@ -634,9 +650,14 @@ export class CasperLedgerService implements ICasperLedgerService {
         });
       }
 
-      // remove V byte if included
-      const patchedSignature =
-        result.signatureRSV.length > 64 ? result.signatureRSV.subarray(0, 64) : result.signatureRSV;
+      const patchedSignature = takeRS(result.signatureRSV);
+
+      if (!patchedSignature) {
+        this.#processError({
+          status: LedgerEventStatus.MsgSignatureFailed,
+          error: `Unexpected signature length ${result.signatureRSV.length}`,
+        });
+      }
 
       this.#ledgerEventStatusSubject.next({
         status: LedgerEventStatus.MsgSignatureCompleted,
@@ -660,6 +681,52 @@ export class CasperLedgerService implements ICasperLedgerService {
         });
       }
     }
+  }
+
+  async #preflight(
+    account: Partial<LedgerAccount>,
+    tryRestoreConnection: (() => Promise<void>) | undefined,
+    failure: {
+      status: LedgerEventStatus.SignatureFailed | LedgerEventStatus.MsgSignatureFailed;
+      txHash?: string;
+    },
+  ): Promise<{ index: number; accountPath: string; publicKey: string }> {
+    const index = account.index;
+
+    if (!isValidLedgerAccountIndex(index)) {
+      this.#processError({ status: LedgerEventStatus.InvalidIndex });
+    }
+
+    if (!this.#ledgerConnected && tryRestoreConnection) {
+      this.#ledgerEventStatusSubject.next({
+        status: LedgerEventStatus.WaitingResponseFromDevice,
+      });
+      await tryRestoreConnection();
+    }
+
+    await this.#checkConnection(index);
+
+    const accountPath = this.#getAccountPath(index);
+    const devicePk = await this.#ledgerApp?.getAddressAndPubKey(accountPath);
+    await this.#processDelayAfterAction();
+
+    const fail = (error: string): never =>
+      this.#processError({
+        status: failure.status,
+        error,
+        publicKey: account.publicKey,
+        ...(failure.txHash ? { txHash: failure.txHash } : {}),
+      });
+
+    if (!devicePk) {
+      return fail('Could not retrieve key by index from device');
+    }
+
+    if (!isKeysEqual(account.publicKey, this.#encodePublicKey(devicePk.publicKey))) {
+      fail('Signing key not found on Ledger device. Signature process failed');
+    }
+
+    return { index, accountPath, publicKey: account.publicKey as string };
   }
 
   #checkConnection = async (accountIndex?: number) => {

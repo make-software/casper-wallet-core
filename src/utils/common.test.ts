@@ -129,6 +129,26 @@ describe('common utils', () => {
       expect(formatTokenBalance('1999999999', 9)).toBe('1.99999');
     });
 
+    it('marks a non-zero amount below the display precision instead of showing 0', () => {
+      expect(formatTokenBalance('1', 6)).toBe('<0.00001');
+      expect(formatTokenBalance('1', 2, 0)).toBe('<1');
+    });
+
+    it('keeps a zero amount as 0', () => {
+      expect(formatTokenBalance('0', 6)).toBe('0');
+    });
+
+    it('formats amounts beyond float precision exactly', () => {
+      expect(formatTokenBalance((2n ** 256n - 1n).toString(), 18)).toBe(
+        '115,792,089,237,316,195,423,570,985,008,687,907,853,269,984,665,640,564,039,457.584',
+      );
+      expect(formatTokenBalance('12345678901234567890', 0)).toBe('12,345,678,901,234,567,890');
+    });
+
+    it('keeps the sign of a negative amount', () => {
+      expect(formatTokenBalance('-1500000000', 9)).toBe('-1.5');
+    });
+
     it('respects isDecimalBalance flag', () => {
       expect(formatTokenBalance('1.234', 9, 5, '0', true)).toBe('1.234');
     });

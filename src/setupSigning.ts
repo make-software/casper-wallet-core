@@ -25,6 +25,7 @@ export interface ISetupSigningRepositoriesParams extends Pick<
   IDataRepositories,
   'httpDataProvider' | 'accountInfoRepository' | 'tokensRepository' | 'contractPackageRepository'
 > {
+  /** Must match the value given to `setupDataRepositories`: the shared provider sends the credential only to origins configured there. */
   casperWalletApiByEnvUrl: Record<IEnv, string>;
   grpcUrl?: Record<CasperNetwork, string>;
   /**
@@ -40,7 +41,7 @@ export interface ISetupSigningRepositoriesParams extends Pick<
    */
   dexConfig?: IDexConfig;
   /**
-   * Node-RPC client behavior for casperTransactionsRepository and dexContractRepository.
+   * Node-RPC client behavior for every repository here that calls a node.
    * Browser-safe defaults; mobile passes axios + referer-header.
    */
   rpcOptions?: Omit<ICasperRpcOptions, 'authorizationHeader'>;
@@ -68,6 +69,8 @@ export const setupSigningRepositories = ({
     casperWalletApiByEnvUrl,
     grpcUrl,
     httpAuthorizationHeader,
+    log,
+    rpcOptions,
   );
   const eip712Repository = new EIP712Repository(
     accountInfoRepository,

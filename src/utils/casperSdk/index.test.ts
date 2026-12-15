@@ -98,6 +98,12 @@ describe('casperSdk helpers', () => {
       );
     });
 
+    it('encodes the token id as one path segment', () => {
+      expect(getContractNftUrl('mainnet', 'collection', '../a?b#c')).toBe(
+        `${CasperLiveUrl.mainnet}/contracts/collection/nfts/..%2Fa%3Fb%23c`,
+      );
+    });
+
     it.each([
       ['bogus', 'collection', '7'],
       ['mainnet', null, '7'],

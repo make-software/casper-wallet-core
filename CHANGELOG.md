@@ -4,36 +4,106 @@ All notable changes to **CasperWalletCore** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.2.0] - Unreleased
+
+**Release with the app update.**
+
+- Add the new error message keys: `errors:fallback-deploy-mismatch`,
+  `errors:token-decimals-mismatch`, `errors:unverified-token-decimals`,
+  `errors:caller-entry-point`, `errors:unverified-entry-point`.
+- Render the new signing-card fields, or that data is shown nowhere: auction `args` and
+  `reservations`; unknown-contract `burn` and `namedKey`; WASM proxy `proxyArgs` and
+  `formattedAttachedValue`; NFT `args`, `ownerKey` and `ownerAccountInfo`; a warning for any
+  `accountAuthority` entry.
+- Render the fee from `payment.kind`. A known fee is now the maximum fee
+  (`gasLimit × gasPriceMultiplier`), not the gas limit; otherwise `formattedPaymentAmount` is
+  `'N/A'`.
+- Show no amount when an action has `isAmountUnknown`.
+- Swap: disable the swap action on `quotedTrade === null`. A `swapHash` or `wrapHash` on a
+  `cancelled` flow result means the transaction was sent: do not offer to resubmit it.
 
 ### Added
 
-- `SwapQuoteMismatchError` and `isSwapQuoteMismatchError`. `getQuote` throws it when the quote's
-  exact-side amount (`amountIn` for ExactIn, `amountOut` for ExactOut) is not the requested raw
-  amount. It is a `SwapError` of type `'getQuote'`, so it arrives in `useSwapTokens`'
-  `quoteData.error` and `quotedTrade` stays `null`; show it as "quote unavailable".
+- `ITxSignatureRequest.payment`: `amount`, `fixed`, `prepaid` or `unknown` (with a `reason`:
+  `customPayment` or `unreadableAmount`).
+- `ITxSignatureRequest.accountAuthority`: why code in the request runs with the signer's
+  authority (`customPayment`, `callerEntryPoint`, `unverifiedEntryPoint`, `upgradableTarget`).
+- `ITxSignatureRequestWasmAction.spendingLimit`: the most CSPR session WASM may spend.
+- `isAmountUnknown` on the CEP-18, AUCTION and CSPR_MARKET actions.
+- Signing-card fields: auction `args`, `reservations`; unknown contract `burn`, `namedKey`,
+  `nativeEntryPoint`; WASM proxy `proxyArgs`, `attachedValue*`; NFT `ownerKey`, `ownerKeyType`,
+  `ownerAccountInfo`, `args`, `isTokenUnknown`.
+- CEP-95 `transfer_from`, `safe_transfer_from`, `approve` and `set_approval_for_all` reach the
+  NFT card.
+- Errors raised before signing: `TransferDecimalsError`, `SwapDecimalsError`,
+  `TransferEntryPointError`, `ApprovalEntryPointError`, `FallbackDeployMismatchError` (Ledger),
+  `SwapQuoteMismatchError` (`isSwapQuoteMismatchError`).
+- `IBuildApprovalParams.decimals`: checks the approval against the on-chain decimals.
+- `getCasperSdkChainName(network)`, `getNftTransferEntryPoint(standard)`.
+- `ICasperLedgerServiceOptions.onCallbackError`, `ICasperRpcOptions.referrerMode: 'none'`.
+- `TxSignatureRequestRepository` takes an optional trailing `ILogger`; `setupSigningRepositories`
+  passes its `log`.
 
 ### Changed
 
-- `useSwapTokens`: while `quoteData.error` is set, `quotedTrade` is `null` and `isFormValid` is
-  `false`, including when a refresh fails after a good quote. Until now the last good quote
-  stayed signable. The last quote may still be displayed; disable the swap action on
-  `quotedTrade === null`.
-- `getQuote` rejects with a `SwapError` of type `'getQuote'` when the quote's bound-side amount
-  (`amountOut` for ExactIn, `amountIn` for ExactOut) is not a positive raw integer. Until now
-  such a quote resolved, and the trade built from it carried a zero slippage bound.
-- `useFetchSwapQuote`: a quote whose first fetch failed keeps refreshing on the block schedule.
-  Until now it stayed failed until the amount or tokens changed.
+- **Payment display**: `paymentAmount`, `formattedPaymentAmount` and `fiatPaymentAmount` hold the
+  maximum fee, or `'N/A'` / `''` when it is unknown: custom payment, a gas price tolerance below 1,
+  a native transfer on a chain other than `casper` / `casper-test`. A native transfer is charged
+  the network transfer cost (0.1 CSPR). Check `payment.kind` before any arithmetic on
+  `paymentAmount`.
+- **Signing-card recognition**:
+  - Auction, Associated Key Manager and CSPR.market calls are recognised only by contract or
+    package hash. A call by name is an unknown contract call (`contractName: 'named key: <name>'`),
+    as is an auction call with missing or mistyped arguments.
+  - A WASM proxy call needs the API to name the session's module hash and well-formed arguments;
+    otherwise it is plain WASM. Proxy `args` holds only the target entry point's arguments.
+  - NFT recipient, owner, token and collection come from the standard's arguments and the called
+    package; look-alike arguments move to `args`. An unreadable token gives an unknown contract
+    call.
+  - A call pinned to an older or unverifiable package version shows as an unknown contract call.
+  - A CEP-18 or CSPR.market call without a readable amount shows `'N/A'`, not `'0'`.
+  - `prepareSignatureRequest` rejects unparseable JSON with `InvalidTransactionJsonError`.
+- **Transaction building**:
+  - CEP-18 and NFT sends and DEX approvals and revokes check the entry point type and pin the
+    package version they checked. When the version could be redirected, the fallback Deploy is
+    left out (an old Ledger app gets `TransactionForOldAppVersion`); on a 1.x network the call
+    fails with `unverifiedEntryPoint`.
+  - CEP-18 sends and swaps use the token's on-chain `decimals`, and are refused when these differ
+    from the API's or cannot be read. A swap's CSPR leg must use CSPR decimals.
+  - Builders throw on an unknown `network` instead of building for mainnet.
+  - The transaction and its fallback Deploy share `gasPrice` and timestamp. A CSPR memo must be a
+    decimal u64; a redelegate requires `new_validator`.
+  - `buildAuctionManagerTransactions` returns no `fallbackDeploy` on a chain whose auction
+    contract the SDK does not know (devnet); `IBuiltCasperTransaction.fallbackDeploy` is optional.
+- **Ledger**: the account index must be an integer in [0, 2^31); `signMessage` checks the device
+  key and needs `account.publicKey`; `10.x` apps take the TransactionV1 path; signatures are
+  verified after signing (`SignatureFailed`).
+- **Swap**:
+  - The swap is built before its approval is signed; a refused swap fails with
+    `leg: 'approval'` and nothing signed.
+  - `getQuote` rejects a quote whose exact-side amount differs from the request
+    (`SwapQuoteMismatchError`) or whose bound-side amount is not a positive integer.
+  - `useSwapTokens`: `quotedTrade` is `null` and `isFormValid` is `false` while
+    `quoteData.error` is set.
+  - `useFetchSwapQuote` keeps refreshing after a failed first fetch.
+- **Tokens**: a token whose API `decimals` are not an integer in [0, 18] shows its raw balance and
+  no fiat, and no longer fails `getTokens`. `useTokenBalances` and swap amounts follow the same
+  rule.
+- **EIP-712**: `signDigest` and the digest utils accept only 32 bytes of hex; `validAfter` is read
+  as seconds.
+- `casper-js-sdk` 5.3.1 → 5.4.0: stricter transaction JSON parsing, 300 s RPC timeout.
 
 ### Fixed
 
-- Swap and wrap flows: `cancel()` during submission no longer drops a transaction that was
-  broadcast. The flow emits `approval:sent` / `swap:sent` / `wrap:sent` with the hash, then
-  `cancelled`, and the `cancelled` result carries `approvalHash` / `swapHash` / `wrapHash`.
-  A `swapHash` or `wrapHash` on a `cancelled` result means that transaction is on its way: do not
-  offer to resubmit it. An `approvalHash` alone does not block a retry.
-- Swap flow: `cancel()` while an approval or swap transaction is being built now stops the flow
-  before anything is signed or sent, as the wrap flow already did.
+- Signing requests use the `rpcOptions` given to `setupRepositories` (the CSPR.cloud node
+  answered 401 on React Native).
+- Swap and wrap `cancel()` no longer drops a broadcast transaction: the flow emits `*:sent`, then
+  `cancelled` with the hashes. Swap `cancel()` during a build stops before anything is signed.
+- Ledger: a rejected `supportsTransactionV1Cb` is no longer unhandled.
+- A Deploy's standard payment above 2^53 motes is read exactly.
+- A map argument keyed `"__proto__"` is no longer dropped.
+- `getContractNftUrl` percent-encodes the token id; NFT metadata values over 10,000 characters
+  are truncated.
 
 ## [2.1.0] - 2026-11-02 — EIP-712: Permit2 and a stricter signing screen
 

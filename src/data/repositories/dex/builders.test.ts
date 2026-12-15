@@ -1,4 +1,4 @@
-import { Args, Deploy, PublicKey, RpcClient, Transaction } from 'casper-js-sdk';
+import { Args, Deploy, EntryPointType, PublicKey, RpcClient, Transaction } from 'casper-js-sdk';
 
 import {
   createContractDeploy,
@@ -7,15 +7,19 @@ import {
   createWASMContractDeploy,
 } from './transactionBuilders';
 import * as transactionBuilders from './transactionBuilders';
+import * as entryPointTypeModule from '../../../utils/casperSdk/entry-point-type';
 import { DexContractRepository } from './index';
 import {
   CasperSdkNetworkName,
+  CSPR_COIN,
   DEX_PAYMENT_AMOUNT,
   DEX_TRANSACTION_TTL_MS,
   DexError,
   IDexTokenWithAmount,
+  ILogger,
   MAX_DEADLINE,
   MAX_SLIPPAGE,
+  SwapDecimalsError,
   SwapQuoteType,
   TradeContractPackageHash,
   WrappedCsprContractPackageHash,
@@ -194,6 +198,14 @@ describe('transactionBuilders', () => {
 describe('DexContractRepository builders', () => {
   const NETWORK = 'testnet' as const;
 
+  let readDecimals: jest.SpyInstance;
+
+  beforeEach(() => {
+    readDecimals = jest.spyOn(entryPointTypeModule, 'readCep18Decimals').mockResolvedValue(9);
+  });
+
+  afterEach(() => readDecimals.mockRestore());
+
   const GRPC_URL = {
     mainnet: 'https://rpc.mainnet.example.com',
     testnet: 'https://rpc.testnet.example.com',
@@ -309,6 +321,142 @@ describe('DexContractRepository builders', () => {
   });
 
   describe('buildSwapTransaction', () => {
+    describe('on-chain decimals check', () => {
+      const makeCheckedRepo = () => {
+        const log = { reportError: jest.fn() } as unknown as ILogger;
+        const dexConfig = makeDexConfig();
+        const repo = new DexContractRepository(GRPC_URL, dexConfig, undefined, {}, log);
+        const blockTime = jest.spyOn(repo, 'getLatestBlockTime').mockResolvedValue(BLOCK_TIME_MS);
+        jest
+          .spyOn(transactionBuilders, 'createSessionWasmTransaction')
+          .mockResolvedValue({ fake: 'transaction' } as unknown as Transaction);
+
+        return { repo, log, blockTime, dexConfig };
+      };
+      const tokenToToken = (second = TOKEN_B) =>
+        swapParams({
+          firstToken: asFirst(TOKEN_A),
+          secondToken: asSecond(second),
+          quoteType: SwapQuoteType.ExactIn,
+        });
+
+      it('reads each non-native token once, then builds', async () => {
+        const { repo } = makeCheckedRepo();
+
+        const result = await repo.buildSwapTransaction(tokenToToken());
+
+        expect(result.kind).toBe('swap');
+        expect(readDecimals).toHaveBeenCalledTimes(2);
+        expect(readDecimals).toHaveBeenCalledWith(
+          TOKEN_A.packageHash,
+          null,
+          expect.anything(),
+          expect.anything(),
+          expect.anything(),
+        );
+        expect(readDecimals).toHaveBeenCalledWith(
+          TOKEN_B.packageHash,
+          null,
+          expect.anything(),
+          expect.anything(),
+          expect.anything(),
+        );
+      });
+
+      it('refuses on the second token and builds nothing', async () => {
+        const { repo, log, blockTime, dexConfig } = makeCheckedRepo();
+        readDecimals.mockImplementation(async (hash: string) =>
+          hash === TOKEN_B.packageHash ? 6 : 9,
+        );
+
+        const rejection = repo.buildSwapTransaction(
+          tokenToToken(makeToken({ ...TOKEN_B, decimals: 18 })),
+        );
+
+        await expect(rejection).rejects.toBeInstanceOf(SwapDecimalsError);
+        await expect(rejection).rejects.toMatchObject({
+          reason: 'decimalsMismatch',
+          type: 'buildSwapTransaction',
+          contractPackageHash: TOKEN_B.packageHash,
+          apiDecimals: 18,
+          onChainDecimals: 6,
+        });
+        expect(log.reportError).toHaveBeenCalledWith(
+          expect.any(SwapDecimalsError),
+          expect.stringContaining(TOKEN_B.packageHash),
+        );
+        expect(blockTime).not.toHaveBeenCalled();
+        expect(dexConfig.getProxyWasm).not.toHaveBeenCalled();
+      });
+
+      it('reads only the second token for a CSPR input', async () => {
+        const { repo } = makeCheckedRepo();
+
+        await repo.buildSwapTransaction(
+          swapParams({
+            firstToken: asFirst(NATIVE),
+            secondToken: asSecond(TOKEN_B),
+            quoteType: SwapQuoteType.ExactIn,
+          }),
+        );
+
+        expect(readDecimals).toHaveBeenCalledTimes(1);
+        expect(readDecimals.mock.calls[0][0]).toBe(TOKEN_B.packageHash);
+      });
+
+      it('refuses with unverifiedDecimals when the read gives null', async () => {
+        const { repo, blockTime } = makeCheckedRepo();
+        readDecimals.mockResolvedValue(null);
+
+        await expect(repo.buildSwapTransaction(tokenToToken())).rejects.toMatchObject({
+          reason: 'unverifiedDecimals',
+          contractPackageHash: TOKEN_A.packageHash,
+        });
+        expect(blockTime).not.toHaveBeenCalled();
+      });
+
+      it('fails with a plain DexError when the node is unreachable', async () => {
+        const { repo, blockTime } = makeCheckedRepo();
+        readDecimals.mockRejectedValue(new Error('network down'));
+
+        const rejection = repo.buildSwapTransaction(tokenToToken());
+
+        await expect(rejection).rejects.toBeInstanceOf(DexError);
+        await expect(rejection).rejects.not.toBeInstanceOf(SwapDecimalsError);
+        await expect(rejection).rejects.toMatchObject({ type: 'buildSwapTransaction' });
+        expect(blockTime).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['input', 10],
+        ['output', 8],
+      ] as const)(
+        'refuses a CSPR %s whose decimals are not CSPR_COIN.decimals, and builds nothing',
+        async (side, decimals) => {
+          const { repo, blockTime } = makeCheckedRepo();
+          const native = makeToken({ ...NATIVE, decimals });
+
+          const rejection = repo.buildSwapTransaction(
+            swapParams({
+              firstToken: asFirst(side === 'input' ? native : TOKEN_A),
+              secondToken: asSecond(side === 'input' ? TOKEN_B : native),
+              quoteType: SwapQuoteType.ExactIn,
+            }),
+          );
+
+          await expect(rejection).rejects.toBeInstanceOf(SwapDecimalsError);
+          await expect(rejection).rejects.toMatchObject({
+            reason: 'decimalsMismatch',
+            type: 'buildSwapTransaction',
+            contractPackageHash: NATIVE.packageHash,
+            apiDecimals: decimals,
+            onChainDecimals: CSPR_COIN.decimals,
+          });
+          expect(blockTime).not.toHaveBeenCalled();
+        },
+      );
+    });
+
     it.each([
       {
         name: 'CSPR→token ExactIn',
@@ -693,6 +841,19 @@ describe('DexContractRepository builders', () => {
   });
 
   describe('buildApprovalTransaction', () => {
+    let resolver: jest.SpyInstance;
+
+    beforeEach(() => {
+      resolver = jest.spyOn(entryPointTypeModule, 'resolvePackageEntryPoint').mockResolvedValue({
+        entryPointType: EntryPointType.Called,
+        contractVersion: 7,
+        protocolVersionMajor: 2,
+        versionOnlyPinIsBound: true,
+      });
+    });
+
+    afterEach(() => resolver.mockRestore());
+
     it('direct contract-package call: kind, entryPoint, args (spender + amount) and payment; no wasm fetched', async () => {
       const dexConfig = makeDexConfig();
       const spy = jest
@@ -715,6 +876,8 @@ describe('DexContractRepository builders', () => {
 
       const call = spy.mock.calls[0][0];
       expect(call.contractPackageHash).toBe(TOKEN_A.packageHash);
+      expect(call.contractVersion).toBe(7);
+      expect(call.protocolVersionMajor).toBe(2);
       expect(call.entryPoint).toBe('approve');
       expect(call.runtimeArgs.args.get('spender')?.key?.toPrefixedString()).toBe(
         `hash-${TradeContractPackageHash[NETWORK]}`,

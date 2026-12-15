@@ -162,7 +162,10 @@ interface ISetupRepositoriesParams {
   /** Override gRPC endpoints per network. */
   grpcUrl?: Record<CasperNetwork, string>;
 
-  /** Optional Authorization header forwarded with every HTTP call. */
+  /**
+   * Optional Authorization header. Sent only to the origins of `casperWalletApiByNetworkUrl` and
+   * `casperWalletApiByEnvUrl`, and to the RPC node — never to on-ramp, trade or NFT media hosts.
+   */
   httpAuthorizationHeader?: string;
 
   /** Override trade (DEX) API URLs per network. */
@@ -248,7 +251,7 @@ This package declares `"sideEffects": false`, so a bundler with tree shaking ena
 
 ### Repositories
 
-`setupRepositories()` still constructs all fourteen repositories and its return shape is unchanged, but it links the SDK, because the five signing ones do (`txSignatureRequest`, `eip712`, `dexContract`, `casperTransactions` and `transactionStatus`). A surface that only renders balances, accounts, tokens, NFTs, validators or deploys should build its repositories with `setupDataRepositories()` from `src/setupData` instead, and construct the signing half separately — `setupSigningRepositories()` takes the shared `httpDataProvider`, logger and the three data repositories it depends on, so both halves still talk through one provider:
+`setupRepositories()` still constructs all fourteen repositories and its return shape is unchanged, but it links the SDK, because the five signing ones do (`txSignatureRequest`, `eip712`, `dexContract`, `casperTransactions` and `transactionStatus`). A surface that only renders balances, accounts, tokens, NFTs, validators or deploys should build its repositories with `setupDataRepositories()` from `src/setupData` instead, and construct the signing half separately — `setupSigningRepositories()` takes the shared `httpDataProvider`, logger and the three data repositories it depends on, so both halves still talk through one provider. Pass it the same `casperWalletApiByEnvUrl` you gave `setupDataRepositories()`: the provider sends the credential only to the origins configured there.
 
 ```typescript
 import { setupDataRepositories } from 'casper-wallet-core/src/setupData';

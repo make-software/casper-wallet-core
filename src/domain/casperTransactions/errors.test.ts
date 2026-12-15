@@ -2,8 +2,11 @@ import {
   AlreadySignedError,
   CasperTransactionsError,
   EmptySignatureError,
+  FallbackDeployMismatchError,
   isCasperTransactionsError,
   KeyPairMismatchError,
+  TransferDecimalsError,
+  TransferEntryPointError,
 } from './errors';
 
 describe('CasperTransactionsError', () => {
@@ -62,5 +65,52 @@ describe('CasperTransactionsError', () => {
 
   it('subclasses keep their exact message keys', () => {
     expect(new KeyPairMismatchError().message).toBe('errors:key-pair-mismatch');
+  });
+});
+
+describe('TransferEntryPointError', () => {
+  it.each([
+    ['callerEntryPoint', 'errors:caller-entry-point'],
+    ['unverifiedEntryPoint', 'errors:unverified-entry-point'],
+  ] as const)('carries %s with its message key', (reason, message) => {
+    const error = new TransferEntryPointError(reason, 'sendNftTransfer');
+
+    expect(error).toBeInstanceOf(CasperTransactionsError);
+    expect(isCasperTransactionsError(error)).toBe(true);
+    expect(error).toMatchObject({ reason, type: 'sendNftTransfer', message });
+  });
+});
+
+describe('TransferDecimalsError', () => {
+  it.each([
+    ['decimalsMismatch', 10, 9, 'errors:token-decimals-mismatch'],
+    ['unverifiedDecimals', 9, null, 'errors:unverified-token-decimals'],
+  ] as const)(
+    'carries %s with its message key',
+    (reason, apiDecimals, onChainDecimals, message) => {
+      const error = new TransferDecimalsError(reason, apiDecimals, onChainDecimals);
+
+      expect(error).toBeInstanceOf(CasperTransactionsError);
+      expect(isCasperTransactionsError(error)).toBe(true);
+      expect(error).toMatchObject({
+        reason,
+        apiDecimals,
+        onChainDecimals,
+        type: 'sendTokenTransfer',
+        message,
+      });
+    },
+  );
+});
+
+describe('FallbackDeployMismatchError', () => {
+  it('is a signature-type CasperTransactionsError naming the field', () => {
+    const error = new FallbackDeployMismatchError('gasPrice');
+
+    expect(error).toBeInstanceOf(CasperTransactionsError);
+    expect(isCasperTransactionsError(error)).toBe(true);
+    expect(error.type).toBe('signature');
+    expect(error.message).toBe('errors:fallback-deploy-mismatch');
+    expect(error.field).toBe('gasPrice');
   });
 });

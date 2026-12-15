@@ -76,3 +76,41 @@ describe('signTypedDataEIP712 (end-to-end)', () => {
     expect(result.signature).toBe(EXPECTED_SECP_SIG);
   });
 });
+
+describe('signTypedDataEIP712DigestWithKey — digest shape', () => {
+  const key = PrivateKey.fromHex(SCALAR_HEX, KeyAlgorithm.SECP256K1);
+  const invalid = {
+    name: 'EIP712Error',
+    type: 'signDigest',
+    errorCode: 'INVALID_PARAMS',
+    message: 'Invalid digest: expected 32 bytes of hex',
+  };
+
+  it('signs a digest without the 0x prefix like the prefixed one', () => {
+    expect(signTypedDataEIP712DigestWithKey(key, EXPECTED_DIGEST.slice(2)).signature).toBe(
+      signTypedDataEIP712DigestWithKey(key, EXPECTED_DIGEST).signature,
+    );
+  });
+
+  it('accepts upper-case hex digits', () => {
+    expect(() => signTypedDataEIP712DigestWithKey(key, '0x' + 'AB'.repeat(32))).not.toThrow();
+  });
+
+  it.each([
+    ['31 bytes', '0x' + 'ab'.repeat(31)],
+    ['33 bytes', '0x' + 'ab'.repeat(33)],
+    ['non-hex', '0x' + 'zz'.repeat(32)],
+    ['an upper-case prefix', '0X' + 'ab'.repeat(32)],
+    ['an empty string', ''],
+  ])('refuses %s', (_, digest) => {
+    expect(() => signTypedDataEIP712DigestWithKey(key, digest)).toThrow(
+      expect.objectContaining(invalid),
+    );
+  });
+
+  it('refuses a short digest through the raw-key helper', () => {
+    expect(() =>
+      signTypedDataEIP712WithRawKey(fromHex(SCALAR_HEX), 'secp256k1', '0x' + 'ab'.repeat(31)),
+    ).toThrow(expect.objectContaining(invalid));
+  });
+});

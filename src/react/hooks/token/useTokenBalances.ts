@@ -120,11 +120,7 @@ export const useTokenBalances = ({
       const rawBalance = token.balance || '0';
 
       nextRaw[token.contractPackageHash] = rawBalance;
-      nextFormatted[token.contractPackageHash] = getDecimalTokenBalance(
-        rawBalance,
-        token.decimals,
-        '0',
-      );
+      nextFormatted[token.contractPackageHash] = token.decimalBalance || '0';
     });
 
     setTokenBalances(prev => ({

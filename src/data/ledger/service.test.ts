@@ -3,7 +3,9 @@ import { KeyAlgorithm, PrivateKey, Transaction } from 'casper-js-sdk';
 import { BehaviorSubject, config as rxjsConfig, Observable, Subject } from 'rxjs';
 
 import { CasperLedgerService } from './service';
+import { buildCsprTransferTransactions } from '../../utils/casperSdk/tx-builders';
 import {
+  FallbackDeployMismatchError,
   ICasperLedgerServiceOptions,
   ILedgerEvent,
   LEDGER_ERROR_STATUSES,
@@ -13,6 +15,7 @@ import {
 } from '../../domain';
 
 jest.mock('../../utils/common', () => ({
+  ...jest.requireActual('../../utils/common'),
   delay: jest.fn().mockResolvedValue(undefined),
 }));
 
@@ -33,6 +36,8 @@ const okSign = (
   signatureRSV: Buffer.alloc(len, 7),
   ...overrides,
 });
+
+const DISTINCT_RSV = Buffer.from(Array.from({ length: 65 }, (_, i) => i));
 
 const okAppInfo = { returnCode: 0x9000, appName: 'Casper', appVersion: '3.0.5' };
 
@@ -126,11 +131,322 @@ const makeTx = (over: { hash?: string; deploy?: unknown; bytes?: number[] } = {}
     getDeploy: () => over.deploy,
     toBytes: () => new Uint8Array(over.bytes ?? [0x01, 0x02, 0x03]),
     setSignature: jest.fn(),
+    validate: jest.fn(() => true),
   }) as unknown as Transaction & { setSignature: jest.Mock };
 
 const makeDeploy = (over: { isModuleBytes?: boolean; bytes?: number[] } = {}) => ({
   session: { isModuleBytes: () => over.isModuleBytes ?? false },
   toBytes: () => new Uint8Array(over.bytes ?? [0x0a, 0x0b]),
+});
+
+const TS = '2026-01-01T00:00:00.000Z';
+const realPair = (over: object = {}) =>
+  buildCsprTransferTransactions(
+    {
+      network: 'testnet',
+      senderPublicKeyHex: PUBLIC_KEY_HEX,
+      recipientPublicKeyHex: PrivateKey.generate(KeyAlgorithm.ED25519).publicKey.toHex(),
+      transferAmountMotes: '2500000000',
+      timestamp: TS,
+      ...over,
+    },
+    '2.0.0',
+  );
+const signsHashOf = (tx: Transaction) => async () => ({
+  ...okSign(),
+  signatureRSV: Buffer.from(REAL_KEY.sign(tx.hash.toBytes())),
+});
+const oldApp = { getAppInfo: jest.fn(async () => ({ ...okAppInfo, appVersion: '2.4.0' })) };
+
+describe('account index range', () => {
+  const invalid = [1.5, null, -1, 2 ** 31];
+
+  it.each(invalid)('signTransaction rejects index %p before the device', async index => {
+    const app = makeFakeApp();
+    const { service } = await connectService(app);
+
+    await expect(
+      service.signTransaction(makeTx(), { publicKey: ACCOUNT.publicKey, index: index as number }),
+    ).rejects.toMatchObject({ message: expect.stringContaining(LedgerEventStatus.InvalidIndex) });
+    expect(app.getAddressAndPubKey).not.toHaveBeenCalled();
+    expect(app.sign).not.toHaveBeenCalled();
+  });
+
+  it.each([1.5, null])('signMessage rejects index %p', async index => {
+    const app = makeFakeApp();
+    const { service } = await connectService(app);
+
+    await expect(
+      service.signMessage('hi', { publicKey: ACCOUNT.publicKey, index: index as number }),
+    ).rejects.toMatchObject({ message: expect.stringContaining(LedgerEventStatus.InvalidIndex) });
+    expect(app.signMessage).not.toHaveBeenCalled();
+  });
+
+  it.each([1.5, null])('getSignedTransaction rejects index %p before the device', async index => {
+    const app = makeFakeApp(oldApp);
+    const { service } = await connectService(app);
+    app.getAppInfo.mockClear();
+
+    await expect(
+      service.getSignedTransaction(makeTx(), {
+        publicKey: ACCOUNT.publicKey,
+        index: index as number,
+      }),
+    ).rejects.toMatchObject({ message: expect.stringContaining(LedgerEventStatus.InvalidIndex) });
+    expect(app.getAppInfo).not.toHaveBeenCalled();
+    expect(app.getAddressAndPubKey).not.toHaveBeenCalled();
+    expect(app.sign).not.toHaveBeenCalled();
+  });
+
+  it('accepts the largest non-hardened index', async () => {
+    const app = makeFakeApp();
+    const { service } = await connectService(app);
+
+    await service.signTransaction(makeTx(), { publicKey: ACCOUNT.publicKey, index: 2 ** 31 - 1 });
+
+    expect(app.getAddressAndPubKey).toHaveBeenCalledWith("m/44'/506'/0'/0/2147483647");
+  });
+});
+
+describe('message pre-flight', () => {
+  it('rejects a mismatched device key with MsgSignatureFailed before the prompt', async () => {
+    const app = makeFakeApp({
+      getAddressAndPubKey: jest.fn(async () => ({
+        returnCode: 0x9000,
+        publicKey: Buffer.alloc(33, 0xff),
+      })),
+    });
+    const { service } = await connectService(app);
+
+    await expect(service.signMessage('hi', ACCOUNT)).rejects.toMatchObject({
+      message: expect.stringContaining(LedgerEventStatus.MsgSignatureFailed),
+    });
+    await expect(service.signMessage('hi', ACCOUNT)).rejects.toMatchObject({
+      message: expect.stringContaining(
+        'Signing key not found on Ledger device. Signature process failed',
+      ),
+    });
+    expect(app.signMessage).not.toHaveBeenCalled();
+  });
+
+  it('reads the device key at the account path before signing', async () => {
+    const app = makeFakeApp();
+    const { service } = await connectService(app);
+
+    await service.signMessage('hi', ACCOUNT);
+
+    expect(app.getAddressAndPubKey).toHaveBeenCalledWith("m/44'/506'/0'/0/0");
+    expect(app.getAddressAndPubKey.mock.invocationCallOrder[0]).toBeLessThan(
+      app.signMessage.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('matches the device key case-insensitively', async () => {
+    const app = makeFakeApp();
+    const { service } = await connectService(app);
+    const upper = { ...ACCOUNT, publicKey: ACCOUNT.publicKey.toUpperCase() };
+
+    await expect(service.signMessage('hi', upper)).resolves.toBeDefined();
+    await expect(service.signTransaction(makeTx(), upper)).resolves.toBeDefined();
+  });
+});
+
+describe('app version parsing', () => {
+  it('treats 10.0.0 as a TransactionV1-capable app', async () => {
+    const app = makeFakeApp({
+      getAppInfo: jest.fn(async () => ({ ...okAppInfo, appVersion: '10.0.0' })),
+    });
+    const { service } = await connectService(app);
+    const tx = makeTx();
+    const cb = jest.fn();
+
+    await service.signTransaction(tx, ACCOUNT, cb);
+
+    expect(app.sign).toHaveBeenCalledWith(expect.any(String), Buffer.from(tx.toBytes()));
+    expect(cb).toHaveBeenCalledWith(ACCOUNT.publicKey, true);
+  });
+
+  it('treats 2.9.9 as an old app', async () => {
+    const app = makeFakeApp({
+      getAppInfo: jest.fn(async () => ({ ...okAppInfo, appVersion: '2.9.9' })),
+    });
+    const { service } = await connectService(app);
+    const deploy = makeDeploy();
+    const cb = jest.fn();
+
+    await service.signTransaction(makeTx({ deploy }), ACCOUNT, cb);
+
+    expect(app.sign).toHaveBeenCalledWith(expect.any(String), Buffer.from(deploy.toBytes()));
+    expect(cb).toHaveBeenCalledWith(ACCOUNT.publicKey, false);
+  });
+
+  it('getSignedTransaction signs the V1 transaction on 10.0.0', async () => {
+    const app = makeFakeApp({
+      getAppInfo: jest.fn(async () => ({ ...okAppInfo, appVersion: '10.0.0' })),
+    });
+    const { service } = await connectService(app);
+    const { transaction: tx } = realPair();
+    app.sign.mockImplementation(signsHashOf(tx) as never);
+
+    const signed = await service.getSignedTransaction(tx, ACCOUNT);
+
+    expect(signed).toBe(tx);
+  });
+});
+
+describe('signature length', () => {
+  it.each([63, 66, 0])('rejects a %i-byte transaction signature', async len => {
+    const app = makeFakeApp({ sign: jest.fn(async () => okSign(len)) });
+    const { service } = await connectService(app);
+
+    await expect(service.signTransaction(makeTx(), ACCOUNT)).rejects.toMatchObject({
+      message: expect.stringContaining(`Unexpected signature length ${len}`),
+    });
+    await expect(service.signTransaction(makeTx(), ACCOUNT)).rejects.toMatchObject({
+      message: expect.stringContaining(LedgerEventStatus.SignatureFailed),
+    });
+  });
+
+  it('rejects a 63-byte message signature', async () => {
+    const app = makeFakeApp({ signMessage: jest.fn(async () => okSign(63)) });
+    const { service } = await connectService(app);
+
+    await expect(service.signMessage('hi', ACCOUNT)).rejects.toMatchObject({
+      message: expect.stringContaining(LedgerEventStatus.MsgSignatureFailed),
+    });
+    await expect(service.signMessage('hi', ACCOUNT)).rejects.toMatchObject({
+      message: expect.stringContaining('Unexpected signature length 63'),
+    });
+  });
+
+  it('takes the first 64 bytes of a 65-byte message signature', async () => {
+    const app = makeFakeApp({
+      signMessage: jest.fn(async () => ({ ...okSign(), signatureRSV: DISTINCT_RSV })),
+    });
+    const { service } = await connectService(app);
+
+    const { signature } = await service.signMessage('hi', ACCOUNT);
+
+    expect(Buffer.from(signature)).toEqual(DISTINCT_RSV.subarray(0, 64));
+  });
+});
+
+describe('fallback check and validation in getSignedTransaction', () => {
+  it('signs and returns a matching fallback on an old app', async () => {
+    const pair = realPair();
+    const fallback = Transaction.fromDeploy(pair.fallbackDeploy);
+    const app = makeFakeApp({ ...oldApp, sign: jest.fn(signsHashOf(fallback)) });
+    const { service } = await connectService(app);
+
+    const signed = await service.getSignedTransaction(pair.transaction, ACCOUNT, fallback);
+
+    expect(signed).toBe(fallback);
+    expect(() => signed.validate()).not.toThrow();
+  });
+
+  it('signs the V1 transaction on a new app', async () => {
+    const pair = realPair();
+    const app = makeFakeApp({ sign: jest.fn(signsHashOf(pair.transaction)) });
+    const { service } = await connectService(app);
+
+    const signed = await service.getSignedTransaction(
+      pair.transaction,
+      ACCOUNT,
+      Transaction.fromDeploy(pair.fallbackDeploy),
+    );
+
+    expect(signed).toBe(pair.transaction);
+  });
+
+  it.each([
+    ['old', oldApp],
+    ['new', {}],
+  ])('refuses a mismatched fallback on an %s app before the device', async (_age, over) => {
+    const app = makeFakeApp(over);
+    const { service } = await connectService(app);
+    app.getAppInfo.mockClear();
+
+    await expect(
+      service.getSignedTransaction(
+        realPair().transaction,
+        ACCOUNT,
+        Transaction.fromDeploy(realPair({ gasPrice: 2 }).fallbackDeploy),
+      ),
+    ).rejects.toMatchObject({ field: 'gasPrice' });
+    expect(app.getAppInfo).not.toHaveBeenCalled();
+    expect(app.sign).not.toHaveBeenCalled();
+  });
+
+  it('refuses a mismatched fallback while disconnected', async () => {
+    const service = new CasperLedgerService({ createLedgerApp: () => makeFakeApp() as never });
+
+    await expect(
+      service.getSignedTransaction(
+        realPair().transaction,
+        ACCOUNT,
+        Transaction.fromDeploy(realPair({ gasPrice: 2 }).fallbackDeploy),
+      ),
+    ).rejects.toBeInstanceOf(FallbackDeployMismatchError);
+  });
+
+  it('rejects a signature that does not verify', async () => {
+    const app = makeFakeApp();
+    const { service } = await connectService(app);
+
+    await expect(
+      service.getSignedTransaction(realPair().transaction, ACCOUNT),
+    ).rejects.toMatchObject({
+      message: expect.stringContaining('Signed transaction does not verify'),
+    });
+  });
+
+  it('rejects a fallback signature that does not verify on an old app', async () => {
+    const pair = realPair();
+    const app = makeFakeApp(oldApp);
+    const { service } = await connectService(app);
+
+    await expect(
+      service.getSignedTransaction(
+        pair.transaction,
+        ACCOUNT,
+        Transaction.fromDeploy(pair.fallbackDeploy),
+      ),
+    ).rejects.toMatchObject({
+      message: expect.stringContaining('Signed transaction does not verify'),
+    });
+  });
+
+  it('names why the signed transaction does not verify', async () => {
+    const app = makeFakeApp();
+    const { service } = await connectService(app);
+
+    await expect(
+      service.getSignedTransaction(realPair().transaction, ACCOUNT),
+    ).rejects.toMatchObject({
+      message: expect.stringMatching(/Signed transaction does not verify: \w/),
+    });
+  });
+
+  it('leaves no approval on a transaction whose signature does not verify', async () => {
+    const tx = realPair().transaction;
+    const { service } = await connectService(makeFakeApp());
+
+    await expect(service.getSignedTransaction(tx, ACCOUNT)).rejects.toBeDefined();
+
+    expect(tx.getTransactionV1()!.approvals).toHaveLength(0);
+  });
+
+  it('leaves no approval on a fallback whose signature does not verify', async () => {
+    const pair = realPair();
+    const fallback = Transaction.fromDeploy(pair.fallbackDeploy);
+    const { service } = await connectService(makeFakeApp(oldApp));
+
+    await expect(
+      service.getSignedTransaction(pair.transaction, ACCOUNT, fallback),
+    ).rejects.toBeDefined();
+
+    expect(fallback.getDeploy()!.approvals).toHaveLength(0);
+  });
 });
 
 describe('CasperLedgerService', () => {
@@ -169,6 +485,64 @@ describe('CasperLedgerService', () => {
       expect(app.sign).toHaveBeenCalledWith(expect.any(String), Buffer.from(deploy.toBytes()));
       expect(cb).toHaveBeenCalledWith(ACCOUNT.publicKey, false);
     });
+
+    it.each([
+      ['rejects', () => Promise.reject(new Error('persist failed'))],
+      [
+        'throws',
+        () => {
+          throw new Error('persist failed');
+        },
+      ],
+    ])(
+      'keeps the signature and reports the error when supportsTransactionV1Cb %s',
+      async (_how, impl) => {
+        const app = makeFakeApp();
+        const onCallbackError = jest.fn();
+        const { service } = await connectService(app, { onCallbackError });
+
+        const resp = await service.signTransaction(makeTx(), ACCOUNT, jest.fn(impl));
+        await flushMicrotasks();
+
+        expect(resp.signature).toHaveLength(64);
+        expect(onCallbackError).toHaveBeenCalledWith(
+          expect.objectContaining({ message: 'persist failed' }),
+        );
+      },
+    );
+
+    it.each([
+      ['rejects', () => Promise.reject(new Error('persist failed'))],
+      [
+        'throws',
+        () => {
+          throw new Error('persist failed');
+        },
+      ],
+    ])(
+      'keeps the signature when supportsTransactionV1Cb %s and onCallbackError throws',
+      async (_how, impl) => {
+        const unhandled = jest.fn();
+        process.on('unhandledRejection', unhandled);
+
+        try {
+          const { service } = await connectService(makeFakeApp(), {
+            onCallbackError: () => {
+              throw new Error('report failed');
+            },
+          });
+
+          const resp = await service.signTransaction(makeTx(), ACCOUNT, jest.fn(impl));
+          await flushMicrotasks();
+          await new Promise(resolve => setImmediate(resolve));
+
+          expect(resp.signature).toHaveLength(64);
+          expect(unhandled).not.toHaveBeenCalled();
+        } finally {
+          process.off('unhandledRejection', unhandled);
+        }
+      },
+    );
 
     it('treats a missing appVersion as "2" (old-app path)', async () => {
       const app = makeFakeApp({
@@ -227,19 +601,19 @@ describe('CasperLedgerService', () => {
     });
 
     it('signs and returns the fallback deploy tx on an old app', async () => {
-      const app = makeFakeApp({
-        getAppInfo: jest.fn(async () => ({ ...okAppInfo, appVersion: '2.4.0' })),
-      });
+      const pair = realPair();
+      const tx = pair.transaction; // v1-only tx: getDeploy() -> undefined
+      const fallbackTx = Transaction.fromDeploy(pair.fallbackDeploy);
+      const app = makeFakeApp({ ...oldApp, sign: jest.fn(signsHashOf(fallbackTx)) });
       const { service } = await connectService(app);
-      const deploy = makeDeploy();
-      const tx = makeTx(); // v1-only tx: getDeploy() -> undefined
-      const fallbackTx = makeTx({ deploy });
+      const fallbackSpy = jest.spyOn(fallbackTx, 'setSignature');
+      const txSpy = jest.spyOn(tx, 'setSignature');
 
       const signed = await service.getSignedTransaction(tx, ACCOUNT, fallbackTx);
 
       expect(signed).toBe(fallbackTx);
-      expect(fallbackTx.setSignature).toHaveBeenCalled();
-      expect(tx.setSignature).not.toHaveBeenCalled();
+      expect(fallbackSpy).toHaveBeenCalled();
+      expect(txSpy).not.toHaveBeenCalled();
     });
 
     it('throws TransactionForOldAppVersion when no fallback is supplied for an old app', async () => {
@@ -322,13 +696,15 @@ describe('CasperLedgerService', () => {
 
   describe('signature post-processing', () => {
     it('strips the V byte from a 65-byte RSV signature and prefixes 0x02', async () => {
-      const app = makeFakeApp({ sign: jest.fn(async () => okSign(65)) });
+      const app = makeFakeApp({
+        sign: jest.fn(async () => ({ ...okSign(), signatureRSV: DISTINCT_RSV })),
+      });
       const { service } = await connectService(app);
       const tx = makeTx();
 
       const resp = await service.signTransaction(tx, ACCOUNT);
 
-      expect(resp.signature).toHaveLength(64);
+      expect(Buffer.from(resp.signature)).toEqual(DISTINCT_RSV.subarray(0, 64));
       expect(resp.prefixedSignature[0]).toBe(0x02);
       expect(resp.prefixedSignature).toHaveLength(65);
       expect(resp.prefixedSignatureHex).toBe(`02${resp.signatureHex}`);

@@ -17,9 +17,15 @@ export interface IDexContractRepository {
     requiredAmount: string;
   }): Promise<boolean>;
   getLatestBlockTime(params: { network: CasperNetwork }): Promise<number>;
+  /**
+   * Throws `ApprovalEntryPointError` when the token's `approve` runs with the owner's authority or
+   * cannot be checked, and `SwapDecimalsError` when `decimals` is passed and differs from the
+   * on-chain value or the chain's cannot be read; an unreachable node throws a plain `DexError`.
+   */
   buildApprovalTransaction(params: IBuildApprovalParams): Promise<IBuiltDexTransaction>;
   /**
-   * Sets the trade contract's allowance for this token back to zero.
+   * Sets the trade contract's allowance for this token back to zero. Refused like
+   * {@link buildApprovalTransaction} on the entry point; its decimals are never checked.
    *
    * A swap approves a bounded amount and the unspent remainder stays granted afterwards, to a
    * contract package whose owner can upgrade the implementation behind it. Nothing revokes
@@ -27,6 +33,10 @@ export interface IDexContractRepository {
    * still-sufficient allowance on the next swap. Read the standing amount with {@link getAllowance}.
    */
   buildRevokeApprovalTransaction(params: IBuildRevokeApprovalParams): Promise<IBuiltDexTransaction>;
+  /**
+   * Throws `SwapDecimalsError` when a token's API decimals differ from the on-chain value or it
+   * cannot be read, or when a CSPR leg's decimals are not `CSPR_COIN.decimals`.
+   */
   buildSwapTransaction(params: IBuildSwapParams): Promise<IBuiltDexTransaction>;
   buildWrapTransaction(params: IBuildWrapParams): Promise<IBuiltDexTransaction>;
   buildUnwrapTransaction(params: IBuildUnwrapParams): Promise<IBuiltDexTransaction>;
@@ -51,10 +61,12 @@ export interface IBuildApprovalParams {
   publicKey: string;
   contractPackageHash: string;
   amount: string; // raw motes/base units to approve
+  /** The token's API `decimals` that `amount` was scaled with; when given, the build refuses unless the chain agrees. */
+  decimals?: number;
   useTransactionV1: boolean;
 }
 
-export type IBuildRevokeApprovalParams = Omit<IBuildApprovalParams, 'amount'>;
+export type IBuildRevokeApprovalParams = Omit<IBuildApprovalParams, 'amount' | 'decimals'>;
 
 export interface IBuildSwapParams {
   network: CasperNetwork;

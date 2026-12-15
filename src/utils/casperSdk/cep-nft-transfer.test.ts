@@ -1,4 +1,5 @@
 import {
+  getNftTransferEntryPoint,
   getRuntimeArgsForCep47Transfer,
   getRuntimeArgsForCep78Transfer,
   getRuntimeArgsForCep95Transfer,
@@ -126,5 +127,90 @@ describe('NftStandardToSdkStandardMap', () => {
       CEP78: NFTTokenStandard.CEP78,
       CEP95: NFTTokenStandard.CEP95,
     });
+  });
+});
+
+describe('makeNftTransferDeploy entry point', () => {
+  const BASE_PARAMS = {
+    contractPackageHash: CONTRACT_PACKAGE_HASH,
+    senderPublicKeyHex: SENDER,
+    recipientPublicKeyHex: RECIPIENT,
+    paymentAmount: '4000000000',
+    tokenId: '7',
+  };
+
+  it.each([
+    [NFTTokenStandard.CEP95, 'transfer_from'],
+    [NFTTokenStandard.CEP78, 'transfer'],
+    [NFTTokenStandard.CEP47, 'transfer'],
+  ])('calls %s with %s', (nftStandard, entryPoint) => {
+    const deploy = makeNftTransferDeploy({ ...BASE_PARAMS, nftStandard });
+
+    expect(deploy.session.storedVersionedContractByHash?.entryPoint).toBe(entryPoint);
+  });
+});
+
+describe('pinned NFT transfer version', () => {
+  const PINNED_PARAMS = {
+    nftStandard: NFTTokenStandard.CEP78,
+    contractPackageHash: CONTRACT_PACKAGE_HASH,
+    senderPublicKeyHex: SENDER,
+    recipientPublicKeyHex: RECIPIENT,
+    paymentAmount: '4000000000',
+    tokenId: '7',
+  };
+
+  it('pins the version in the Deploy', () => {
+    const deploy = makeNftTransferDeploy({ ...PINNED_PARAMS, contractVersion: 4 });
+
+    expect(deploy.session.storedVersionedContractByHash?.version).toBe(4);
+  });
+
+  it('leaves the Deploy unpinned when no version is given', () => {
+    const deploy = makeNftTransferDeploy(PINNED_PARAMS);
+
+    expect(deploy.session.storedVersionedContractByHash?.version).toBeUndefined();
+  });
+
+  it('pins version and protocol major in the 2.x transaction', () => {
+    const tx = makeNftTransferTransaction({
+      ...PINNED_PARAMS,
+      contractVersion: 4,
+      protocolVersionMajor: 2,
+      casperNetworkApiVersion: '2.0.0',
+    });
+    const target = tx.target.stored?.id.byPackageHash;
+
+    expect(target?.addr.toHex()).toBe(CONTRACT_PACKAGE_HASH);
+    expect(target?.version).toBe(4);
+    expect(target?.protocolVersionMajor).toBe(2);
+  });
+
+  it('leaves the 2.x transaction unpinned when no version is given', () => {
+    const tx = makeNftTransferTransaction({ ...PINNED_PARAMS, casperNetworkApiVersion: '2.0.0' });
+    const target = tx.target.stored?.id.byPackageHash;
+
+    expect(target?.version).toBeUndefined();
+  });
+
+  it('pins the version in the 1.x Deploy-derived transaction', () => {
+    const tx = makeNftTransferTransaction({
+      ...PINNED_PARAMS,
+      contractVersion: 4,
+      protocolVersionMajor: 2,
+      casperNetworkApiVersion: '1.5.8',
+    });
+
+    expect(tx.getDeploy()?.session.storedVersionedContractByHash?.version).toBe(4);
+  });
+});
+
+describe('getNftTransferEntryPoint', () => {
+  it.each([
+    [NFTTokenStandard.CEP47, 'transfer'],
+    [NFTTokenStandard.CEP78, 'transfer'],
+    [NFTTokenStandard.CEP95, 'transfer_from'],
+  ])('%s calls %s', (standard, entryPoint) => {
+    expect(getNftTransferEntryPoint(standard)).toBe(entryPoint);
   });
 });

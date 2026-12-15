@@ -30,6 +30,7 @@ import {
   type TokenPosition,
 } from '../../../utils/swap';
 import type { ISwapDependencies } from '../../types';
+import { getCep18ScalingDecimals } from '../../../utils/cep18Decimals';
 
 export interface IUseSwapTokensParams extends Pick<
   ISwapDependencies,
@@ -113,7 +114,7 @@ export const useSwapTokens = ({
     if (!token) return '0';
 
     return formatted && typeof token.decimals === 'number'
-      ? getBlockchainAmount(formatted, token.decimals, '0')
+      ? getBlockchainAmount(formatted, getCep18ScalingDecimals(token.decimals), '0')
       : '0';
   }, [activeTokenPosition, debouncedTokenAmounts, selectedTokens.first, selectedTokens.second]);
 
@@ -228,7 +229,11 @@ export const useSwapTokens = ({
         formatted: prev.first.formatted,
         raw:
           typeof nextFirstToken?.decimals === 'number'
-            ? getBlockchainAmount(prev.first.formatted, nextFirstToken.decimals, '0')
+            ? getBlockchainAmount(
+                prev.first.formatted,
+                getCep18ScalingDecimals(nextFirstToken.decimals),
+                '0',
+              )
             : prev.first.raw,
       },
       second: { formatted: '0', raw: '0' },
@@ -238,7 +243,10 @@ export const useSwapTokens = ({
   const updateAmount = useCallback(
     (position: TokenPosition, amount: string) => {
       const currentToken = selectedTokens[position];
-      const currentDecimals = currentToken?.decimals;
+      const currentDecimals =
+        typeof currentToken?.decimals === 'number'
+          ? getCep18ScalingDecimals(currentToken.decimals)
+          : undefined;
 
       if (amount !== '' && !isAmountInputValid(amount, currentDecimals)) {
         return;
@@ -279,7 +287,11 @@ export const useSwapTokens = ({
         const formatted = quoteData.data.amountOutDecimal;
         const raw =
           typeof selectedTokens.second.decimals === 'number'
-            ? getBlockchainAmount(formatted, selectedTokens.second.decimals, '0')
+            ? getBlockchainAmount(
+                formatted,
+                getCep18ScalingDecimals(selectedTokens.second.decimals),
+                '0',
+              )
             : '0';
 
         setTokenAmounts(prev => ({ ...prev, second: { formatted, raw } }));
@@ -287,7 +299,11 @@ export const useSwapTokens = ({
         const formatted = quoteData.data.amountInDecimal;
         const raw =
           typeof selectedTokens.first.decimals === 'number'
-            ? getBlockchainAmount(formatted, selectedTokens.first.decimals, '0')
+            ? getBlockchainAmount(
+                formatted,
+                getCep18ScalingDecimals(selectedTokens.first.decimals),
+                '0',
+              )
             : '0';
 
         setTokenAmounts(prev => ({ ...prev, first: { formatted, raw } }));
@@ -385,12 +401,20 @@ export const useSwapTokens = ({
       firstToken: {
         ...first,
         amountFormatted: quoteResult.amountInDecimal,
-        amountRaw: getBlockchainAmount(quoteResult.amountInDecimal, first.decimals, '0'),
+        amountRaw: getBlockchainAmount(
+          quoteResult.amountInDecimal,
+          getCep18ScalingDecimals(first.decimals),
+          '0',
+        ),
       },
       secondToken: {
         ...second,
         amountFormatted: quoteResult.amountOutDecimal,
-        amountRaw: getBlockchainAmount(quoteResult.amountOutDecimal, second.decimals, '0'),
+        amountRaw: getBlockchainAmount(
+          quoteResult.amountOutDecimal,
+          getCep18ScalingDecimals(second.decimals),
+          '0',
+        ),
       },
       path: quoteResult.path,
       quoteType,

@@ -1,27 +1,35 @@
-import { Transaction, TransactionEntryPointEnum, StateGetAccountInfo } from 'casper-js-sdk';
+import {
+  EntryPointType,
+  Transaction,
+  TransactionEntryPointEnum,
+  StateGetAccountInfo,
+  TypeID,
+} from 'casper-js-sdk';
 
 import {
   AccountKeyType,
   AssociatedKeysContractInfo,
   AuctionManagerContractInfo,
   CasperNetwork,
-  CSPR_COIN,
   CSPRMarketContractInfo,
   IAccountInfo,
   IContractInfo,
   IContractPackage,
   ISignaturesCollectedInfo,
   ITxSignatureRequest,
+  ITxSignatureRequestAccountAuthority,
   ITxSignatureRequestActionUnion,
+  ITxSignatureRequestPayment,
+  NftStandard,
 } from '../../../domain';
 import { Maybe } from '../../../typings';
-import { formatTokenBalance, isKeysEqual } from '../../../utils';
+import { isKeysEqual } from '../../../utils';
 import {
   deriveKeyType,
   getAccountInfoFromMap,
-  getCsprFiatAmount,
+  getNftStandard,
   isCep18Action,
-  isNftAction,
+  isNftSignatureRequestAction,
 } from '../common';
 import {
   getTxSignatureRequestAssociatedKeysAction,
@@ -34,7 +42,9 @@ import {
   getTxSignatureRequestWasmAction,
   getTxSignatureRequestWasmProxyAction,
 } from './actions';
+import { getTxSignatureRequestAccountAuthority } from './accountAuthority';
 import { checkIsWasmProxyTx } from './common';
+import { getTxSignatureRequestPayment } from './payment';
 
 export interface TxSignatureRequestDtoProps {
   tx: Transaction;
@@ -46,6 +56,12 @@ export interface TxSignatureRequestDtoProps {
   collectionContractPackage: Maybe<IContractPackage>;
   rpcAccountInfo: Maybe<StateGetAccountInfo>;
   isWasmProxyOnApi: Maybe<boolean>;
+  /** Type of the called stored entry point, from the node; omitted or `null` when not read. */
+  targetEntryPointType?: Maybe<EntryPointType>;
+  /** From the node: `true` lets a call pinned to the package's latest version keep its card. */
+  targetIsLatestPackageVersion?: boolean;
+  /** From the node: `true` when the target's owner can still change what the call runs. */
+  targetIsUpgradable?: boolean;
 }
 
 export class TxSignatureRequestDto implements ITxSignatureRequest {
@@ -59,6 +75,9 @@ export class TxSignatureRequestDto implements ITxSignatureRequest {
     collectionContractPackage,
     rpcAccountInfo,
     isWasmProxyOnApi,
+    targetEntryPointType = null,
+    targetIsLatestPackageVersion = false,
+    targetIsUpgradable = false,
   }: TxSignatureRequestDtoProps) {
     this.txHash = tx.hash.toHex();
     this.id = this.txHash;
@@ -82,9 +101,23 @@ export class TxSignatureRequestDto implements ITxSignatureRequest {
     this.senderKey = this.senderAccountInfo?.publicKey || senderKey;
     this.senderKeyType = this.senderAccountInfo?.publicKey ? 'publicKey' : senderKeyType;
 
-    this.paymentAmount = getTxPayment(tx);
-    this.formattedPaymentAmount = formatTokenBalance(this.paymentAmount, CSPR_COIN.decimals);
-    this.fiatPaymentAmount = getCsprFiatAmount(this.paymentAmount, csprFiatRate);
+    this.payment = getTxSignatureRequestPayment(tx, csprFiatRate);
+    const isKnownContractCall =
+      !!network &&
+      [AuctionManagerContractInfo, AssociatedKeysContractInfo, CSPRMarketContractInfo].some(info =>
+        isContractSpecificContractCall(tx, info[network]),
+      );
+    this.accountAuthority = getTxSignatureRequestAccountAuthority(
+      tx,
+      this.payment,
+      targetEntryPointType,
+      isKnownContractCall,
+      targetIsUpgradable,
+    );
+    this.paymentAmount = this.payment.kind === 'amount' ? this.payment.amount : 'N/A';
+    this.formattedPaymentAmount =
+      this.payment.kind === 'amount' ? this.payment.formattedDecimalAmount : 'N/A';
+    this.fiatPaymentAmount = this.payment.kind === 'amount' ? this.payment.fiatAmount : '';
 
     this.memo = getTxMemo(tx);
     this.signaturesCollected = getSignaturesCollected(tx, accountInfoMap, rpcAccountInfo);
@@ -98,6 +131,7 @@ export class TxSignatureRequestDto implements ITxSignatureRequest {
       contractPackage,
       collectionContractPackage,
       isWasmProxyOnApi ?? false,
+      targetIsLatestPackageVersion,
     );
   }
 
@@ -121,6 +155,8 @@ export class TxSignatureRequestDto implements ITxSignatureRequest {
   readonly paymentAmount: string;
   readonly formattedPaymentAmount: string;
   readonly fiatPaymentAmount: string;
+  readonly payment: ITxSignatureRequestPayment;
+  readonly accountAuthority: ITxSignatureRequestAccountAuthority[];
 
   readonly signaturesCollected: ISignaturesCollectedInfo[];
 }
@@ -134,9 +170,12 @@ export function getTxSignatureRequestAction(
   contractPackage: Maybe<IContractPackage>,
   collectionContractPackage: Maybe<IContractPackage>,
   isWasmProxyOnApi: boolean,
+  targetIsLatestPackageVersion = false,
 ): ITxSignatureRequestActionUnion {
   const entryPointType: TransactionEntryPointEnum = tx.entryPoint.type;
-  const contractTypeId = contractPackage?.latestVersionContractTypeId;
+  const contractTypeId = callsLatestPackageVersion(tx, targetIsLatestPackageVersion)
+    ? contractPackage?.latestVersionContractTypeId
+    : null;
 
   switch (entryPointType) {
     case TransactionEntryPointEnum.Transfer:
@@ -151,12 +190,20 @@ export function getTxSignatureRequestAction(
     case TransactionEntryPointEnum.ChangeBidPublicKey:
     case TransactionEntryPointEnum.AddReservations:
     case TransactionEntryPointEnum.CancelReservations:
-      return getTxSignatureRequestAuctionAction(
-        tx,
-        accountInfoMap,
-        csprFiatRate,
-        senderPublicKeyHex,
-        contractPackage,
+      return (
+        getTxSignatureRequestAuctionAction(
+          tx,
+          accountInfoMap,
+          csprFiatRate,
+          senderPublicKeyHex,
+          contractPackage,
+        ) ??
+        getTxSignatureRequestUnknownContractAction(
+          tx,
+          accountInfoMap,
+          contractPackage,
+          csprFiatRate,
+        )
       );
 
     case TransactionEntryPointEnum.Call: {
@@ -164,22 +211,30 @@ export function getTxSignatureRequestAction(
 
       if (isWasmProxyTx) {
         return (
-          getTxSignatureRequestWasmProxyAction(tx, accountInfoMap, contractPackage) ??
-          getTxSignatureRequestWasmAction(tx, accountInfoMap)
+          getTxSignatureRequestWasmProxyAction(tx, csprFiatRate, accountInfoMap, contractPackage) ??
+          getTxSignatureRequestWasmAction(tx, csprFiatRate, accountInfoMap)
         );
       }
 
-      return getTxSignatureRequestWasmAction(tx, accountInfoMap);
+      return getTxSignatureRequestWasmAction(tx, csprFiatRate, accountInfoMap);
     }
 
     case TransactionEntryPointEnum.Custom: {
       if (network && isContractSpecificContractCall(tx, AuctionManagerContractInfo[network])) {
-        return getTxSignatureRequestAuctionAction(
-          tx,
-          accountInfoMap,
-          csprFiatRate,
-          senderPublicKeyHex,
-          contractPackage,
+        return (
+          getTxSignatureRequestAuctionAction(
+            tx,
+            accountInfoMap,
+            csprFiatRate,
+            senderPublicKeyHex,
+            contractPackage,
+          ) ??
+          getTxSignatureRequestUnknownContractAction(
+            tx,
+            accountInfoMap,
+            contractPackage,
+            csprFiatRate,
+          )
         );
       } else if (
         network &&
@@ -194,22 +249,62 @@ export function getTxSignatureRequestAction(
           contractPackage,
           collectionContractPackage,
         );
-      } else if (isCep18Action(tx.entryPoint.customEntryPoint ?? '', contractTypeId)) {
+      } else if (
+        isCep18Action(tx.entryPoint.customEntryPoint ?? '', contractTypeId) &&
+        hasCep18Amount(tx)
+      ) {
         return getTxSignatureRequestCep18Action(tx, accountInfoMap, contractPackage);
-      } else if (isNftAction(tx.entryPoint.customEntryPoint ?? '', contractTypeId)) {
-        return getTxSignatureRequestNFTAction(
+      } else if (
+        isNftSignatureRequestAction(tx.entryPoint.customEntryPoint ?? '', contractTypeId)
+      ) {
+        const nftAction = getTxSignatureRequestNFTAction(
           tx,
           accountInfoMap,
           contractPackage,
           collectionContractPackage,
+          getNftStandard(contractTypeId) as NftStandard,
         );
+
+        if (!nftAction.isTokenUnknown) {
+          return nftAction;
+        }
       }
 
-      return getTxSignatureRequestUnknownContractAction(tx, accountInfoMap, contractPackage);
+      return getTxSignatureRequestUnknownContractAction(
+        tx,
+        accountInfoMap,
+        contractPackage,
+        csprFiatRate,
+      );
     }
     default:
-      return getTxSignatureRequestUnknownContractAction(tx, accountInfoMap, contractPackage);
+      return getTxSignatureRequestUnknownContractAction(
+        tx,
+        accountInfoMap,
+        contractPackage,
+        csprFiatRate,
+      );
   }
+}
+
+const CEP18_AMOUNT_TYPES = [TypeID.U128, TypeID.U256, TypeID.U512];
+
+function hasCep18Amount(tx: Transaction): boolean {
+  const amount = tx.args.getByName('amount');
+
+  return !amount || CEP18_AMOUNT_TYPES.includes(amount.type.getTypeID());
+}
+
+function callsLatestPackageVersion(tx: Transaction, pinnedIsLatest: boolean): boolean {
+  const byPackageHash = tx.target.stored?.id?.byPackageHash;
+
+  if (!byPackageHash) {
+    return false;
+  }
+
+  return (
+    pinnedIsLatest || (byPackageHash.version == null && byPackageHash.protocolVersionMajor == null)
+  );
 }
 
 function getTxMemo(tx: Transaction): Maybe<string> {
@@ -237,27 +332,17 @@ function getSignaturesCollected(
     }));
 }
 
-function getTxPayment(tx: Transaction): string {
-  const limitedPaymentAmount = tx.pricingMode.paymentLimited?.paymentAmount;
-
-  if (limitedPaymentAmount) {
-    return limitedPaymentAmount.toString();
-  } else {
-    return 'N/A';
-  }
-}
-
 function isContractSpecificContractCall(tx: Transaction, contractInfo: IContractInfo): boolean {
   if (tx?.entryPoint?.type !== TransactionEntryPointEnum.Custom) {
     return false;
   }
 
   const storedTargetId = tx.target.stored?.id;
+  const contractHash = storedTargetId?.byHash?.toHex();
+  const contractPackageHash = storedTargetId?.byPackageHash?.addr?.toHex();
 
   return (
-    storedTargetId?.byHash?.toHex() === contractInfo.contractHash ||
-    storedTargetId?.byPackageHash?.addr?.toHex() === contractInfo.contractPackageHash ||
-    storedTargetId?.byName === contractInfo.contactName ||
-    storedTargetId?.byPackageName?.name === contractInfo.contractPackageName
+    (!!contractInfo.contractHash && contractHash === contractInfo.contractHash) ||
+    (!!contractInfo.contractPackageHash && contractPackageHash === contractInfo.contractPackageHash)
   );
 }

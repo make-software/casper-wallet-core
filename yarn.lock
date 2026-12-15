@@ -1184,23 +1184,23 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@ledgerhq/devices@npm:8.19.0":
-  version: 8.19.0
-  resolution: "@ledgerhq/devices@npm:8.19.0"
+"@ledgerhq/devices@npm:8.19.1":
+  version: 8.19.1
+  resolution: "@ledgerhq/devices@npm:8.19.1"
   dependencies:
-    semver: "npm:7.8.5"
-  checksum: 10c0/be92edfd386bbf45bb598925cbddc679f6af6d022214c6519e7cfddbb7743bfd75e65f1086add80c8448b764f0793f96254fab797bcdca205aec795564273fc1
+    semver: "npm:7.8.6"
+  checksum: 10c0/82ff988209cea8ef979b26a9986b537e2feb4f17880d0dcec7c69f114c2093a4074bbc7cf330f09a06e7e3b21bd6b22cb28814eb200cb9d4f5bf142b689642e0
   languageName: node
   linkType: hard
 
-"@ledgerhq/hw-transport@npm:^6.37.0":
-  version: 6.37.0
-  resolution: "@ledgerhq/hw-transport@npm:6.37.0"
+"@ledgerhq/hw-transport@npm:^6.37.1":
+  version: 6.37.1
+  resolution: "@ledgerhq/hw-transport@npm:6.37.1"
   dependencies:
-    "@ledgerhq/devices": "npm:8.19.0"
+    "@ledgerhq/devices": "npm:8.19.1"
     "@ledgerhq/logs": "npm:6.20.0"
     events: "npm:^3.3.0"
-  checksum: 10c0/6c8a936c74b31b0f9f808d3d68884cf64ee02aa9169a10fc60ecb6faffc97eb291d83ce63c4859dcb60b15c661f5cee0aecd8ec58eb085cbbd2c849683c10b18
+  checksum: 10c0/9434ec7f4722417e9cb101321d68896b39d901af93875572839865b8d6e7e453639cc77b804788cd5025baf24cbbc8e0aa423eda6cf400b58e23f621940508c2
   languageName: node
   linkType: hard
 
@@ -1256,6 +1256,13 @@ __metadata:
   version: 1.8.0
   resolution: "@noble/hashes@npm:1.8.0"
   checksum: 10c0/06a0b52c81a6fa7f04d67762e08b2c476a00285858150caeaaff4037356dd5e119f45b2a530f638b77a5eeca013168ec1b655db41bae3236cb2e9d511484fc77
+  languageName: node
+  linkType: hard
+
+"@noble/hashes@npm:^1.8.2":
+  version: 1.8.2
+  resolution: "@noble/hashes@npm:1.8.2"
+  checksum: 10c0/4031b072e48cc552a676eacc11a353a929b86860a988cbb88b6f72804a2c8efcf607f02a4e7991e5af6ad7d387f067c87f7174c8cce3a0346e82f1d7c22e5a2a
   languageName: node
   linkType: hard
 
@@ -1317,18 +1324,18 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@react-native/eslint-config@npm:^0.88.1":
-  version: 0.88.1
-  resolution: "@react-native/eslint-config@npm:0.88.1"
+"@react-native/eslint-config@npm:^0.89.0":
+  version: 0.89.0
+  resolution: "@react-native/eslint-config@npm:0.89.0"
   dependencies:
     "@babel/core": "npm:^7.25.2"
     "@babel/eslint-parser": "npm:^7.25.1"
-    "@react-native/eslint-plugin": "npm:0.88.1"
+    "@react-native/eslint-plugin": "npm:0.89.0"
     "@typescript-eslint/eslint-plugin": "npm:^8.59.2"
     "@typescript-eslint/parser": "npm:^8.59.2"
     eslint-config-prettier: "npm:^8.5.0"
     eslint-plugin-eslint-comments: "npm:^3.2.0"
-    eslint-plugin-ft-flow: "npm:^2.0.1"
+    eslint-plugin-ft-flow: "npm:^3.0.11"
     eslint-plugin-jest: "npm:^29.0.1"
     eslint-plugin-react: "npm:^7.37.5"
     eslint-plugin-react-hooks: "npm:^7.0.1"
@@ -1336,14 +1343,14 @@ __metadata:
   peerDependencies:
     eslint: ^8.0.0 || ^9.0.0
     prettier: ">=2"
-  checksum: 10c0/70728d9b072f50ba0bba7f0da50fb0ba717f4a639927bd9f0d8238c7f4d402d6bc4cb0de3f8a9a1468c4222011c202aa5a0247e26d2d2fff3018f7dcadc7237c
+  checksum: 10c0/5f12b1e414578e1301252824b4a0dedaf72add916c621e594cf1d9ce8d70c17ef3708312cffe1886e08b0b17ffe75ac524483e0da503424c4ddfec475699dd30
   languageName: node
   linkType: hard
 
-"@react-native/eslint-plugin@npm:0.88.1":
-  version: 0.88.1
-  resolution: "@react-native/eslint-plugin@npm:0.88.1"
-  checksum: 10c0/2b83c9cc9559fc0b1bdd72e9a4facbc6c0c16b2eed22434b6639937da2a9ab525f33a4dcb2f0b060fe4217d21301fca186ed329658417e05d7296a2b0be1d703
+"@react-native/eslint-plugin@npm:0.89.0":
+  version: 0.89.0
+  resolution: "@react-native/eslint-plugin@npm:0.89.0"
+  checksum: 10c0/995da750398b907f36229094e985f6600312488b1b40678296aa0fc4821322d490a1344a4a424b6694141f9d4c71512e1ee208bcafb8271e4b9b4ae9835c4130
   languageName: node
   linkType: hard
 
@@ -1388,25 +1395,25 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@tanstack/query-core@npm:5.108.4":
-  version: 5.108.4
-  resolution: "@tanstack/query-core@npm:5.108.4"
-  checksum: 10c0/3ea20c613e0800b82ccee872a3946b8030156003b8cc15a9c6615b6ce1bd49e4c77935585353f7409a2168c52fc2c02f2d0b619637e77d4f0028f270fb64f17e
+"@tanstack/query-core@npm:5.108.7":
+  version: 5.108.7
+  resolution: "@tanstack/query-core@npm:5.108.7"
+  checksum: 10c0/9205cbd14ecd24cdfa2efd7b3a849d4718d636588f0ee5f6c35a329535335021305a708a5b09bdb72ada636cf55d834594541c07897e1dd9e6ee6945c3543aa7
   languageName: node
   linkType: hard
 
-"@tanstack/react-query@npm:5.108.4":
-  version: 5.108.4
-  resolution: "@tanstack/react-query@npm:5.108.4"
+"@tanstack/react-query@npm:5.108.7":
+  version: 5.108.7
+  resolution: "@tanstack/react-query@npm:5.108.7"
   dependencies:
-    "@tanstack/query-core": "npm:5.108.4"
+    "@tanstack/query-core": "npm:5.108.7"
   peerDependencies:
     "@types/react": ^18 || ^19
     react: ^18 || ^19
   peerDependenciesMeta:
     "@types/react":
       optional: true
-  checksum: 10c0/63c2f6c4f99b0c023c26b4b851b25170c402d15001cb6d4c5821dd389a108ea7c1d7ffd91d8d833fde6d8ce011ef01a2dcd3f00a3b8a8870db4b933279a7756b
+  checksum: 10c0/43890f46444d0da6f26cd310b5acca50b4c2678e80657621097f1a7f0a75e82b6a59bc7281ed8f0c4561f1cca3f22b9fe47c54f5fe5088c250bd184bd269ed66
   languageName: node
   linkType: hard
 
@@ -1588,12 +1595,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@types/node@npm:^22.20.7":
-  version: 22.20.7
-  resolution: "@types/node@npm:22.20.7"
+"@types/node@npm:^22.20.8":
+  version: 22.20.8
+  resolution: "@types/node@npm:22.20.8"
   dependencies:
     undici-types: "npm:~6.21.0"
-  checksum: 10c0/f8c37287f51bab167d2698cad9ddc0817d42f18daad60a5145b54d83bda14a6916b0cb6528df31b151546140d8982026f587be1efe73f54c7eec2bc92986c05b
+  checksum: 10c0/c94ee38f2611decd5389bfadf8198e021957cb4ff42256636b78289fc8816b5d51e7e8b30df4f685d7a415b68358736e372ca9c17551eb62687ee5dce60ca6c1
   languageName: node
   linkType: hard
 
@@ -1784,10 +1791,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@zondax/ledger-casper@npm:^2.7.0":
-  version: 2.7.0
-  resolution: "@zondax/ledger-casper@npm:2.7.0"
-  checksum: 10c0/61fb1199d50c9c455afdd02ec6d35843ad6cc07d746f748eb66f6fc69a130d5dddd410fff555d74c0bcca6c4a89bfb855197ea1e1c557fe7b21af9871313ef0a
+"@zondax/ledger-casper@npm:^2.7.1":
+  version: 2.7.1
+  resolution: "@zondax/ledger-casper@npm:2.7.1"
+  checksum: 10c0/80ece4d546c25c3dafee4c450c7de58abcb4346788451a9e981c1060bcd17fefdf4ac0203d51d396efe9a24a37962a9b9a510c594fa5c3d24cb079e1c6e1c92f
   languageName: node
   linkType: hard
 
@@ -1798,21 +1805,21 @@ __metadata:
     "@casper-ecosystem/casper-eip-712": "npm:1.2.1"
     "@eslint/eslintrc": "npm:^3.3.7"
     "@eslint/js": "npm:^9.39.5"
-    "@ledgerhq/hw-transport": "npm:^6.37.0"
-    "@noble/hashes": "npm:^1.8.0"
-    "@react-native/eslint-config": "npm:^0.88.1"
-    "@tanstack/react-query": "npm:5.108.4"
+    "@ledgerhq/hw-transport": "npm:^6.37.1"
+    "@noble/hashes": "npm:^1.8.2"
+    "@react-native/eslint-config": "npm:^0.89.0"
+    "@tanstack/react-query": "npm:5.108.7"
     "@testing-library/dom": "npm:10.4.2"
     "@testing-library/react": "npm:16.3.3"
     "@types/big.js": "npm:^7.0.0"
     "@types/jest": "npm:^29.5.14"
-    "@types/node": "npm:^22.20.7"
+    "@types/node": "npm:^22.20.8"
     "@types/react": "npm:^19.3.3"
     "@types/react-dom": "npm:^19"
-    "@zondax/ledger-casper": "npm:^2.7.0"
+    "@zondax/ledger-casper": "npm:^2.7.1"
     apisauce: "npm:^3.2.2"
     big.js: "npm:^7.0.1"
-    casper-js-sdk: "npm:5.3.1"
+    casper-js-sdk: "npm:5.4.0"
     date-fns: "npm:^4.4.0"
     decimal.js: "npm:^10.6.0"
     deepmerge: "npm:^4.3.1"
@@ -1823,8 +1830,8 @@ __metadata:
     husky: "npm:^9.1.7"
     jest: "npm:^29.7.0"
     jest-environment-jsdom: "npm:30.5.2"
-    lint-staged: "npm:^17.6.3"
-    lru-cache: "npm:11.5.4"
+    lint-staged: "npm:^17.7.0"
+    lru-cache: "npm:11.6.0"
     prettier: "npm:^3.10.2"
     react: "npm:19.3.1"
     react-dom: "npm:19.3.1"
@@ -1833,7 +1840,7 @@ __metadata:
     typescript: "npm:^5.9.3"
     uuid: "npm:^14.0.3"
   peerDependencies:
-    "@ledgerhq/hw-transport": ^6.37.0
+    "@ledgerhq/hw-transport": ^6.37.1
     "@tanstack/react-query": ^5
     "@zondax/ledger-casper": ^2.6.4
     react: ">=18"
@@ -2365,9 +2372,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"casper-js-sdk@npm:5.3.1":
-  version: 5.3.1
-  resolution: "casper-js-sdk@npm:5.3.1"
+"casper-js-sdk@npm:5.4.0":
+  version: 5.4.0
+  resolution: "casper-js-sdk@npm:5.4.0"
   dependencies:
     "@ethersproject/bignumber": "npm:^5.8.0"
     "@ethersproject/bytes": "npm:^5.8.0"
@@ -2381,10 +2388,9 @@ __metadata:
     "@peculiar/asn1-x509": "npm:^2.8.0"
     axios: "npm:^1.20.0"
     eventsource: "npm:^3.0.7"
-    humanize-duration: "npm:^3.34.0"
     ts-results: "npm:@casperlabs/ts-results@^3.3.5"
     typedjson: "npm:^1.8.0"
-  checksum: 10c0/40b977ba148fc9b605909524304dc7cfa0a071165fb4181ca684413ffa3864d52b8112f5ab2ee05acd77df728866f909e6b1ac8569908cba965baf6397c9d7d6
+  checksum: 10c0/36e3c2607d998c1b9442a6755c1423dacb1ac3a10726adeedb0d58af6cd2f650e3ad675e7e946221d7527b88aeb00130c775cd7dfaa87a9d998e2821ef7fada9
   languageName: node
   linkType: hard
 
@@ -2955,16 +2961,16 @@ __metadata:
   languageName: node
   linkType: hard
 
-"eslint-plugin-ft-flow@npm:^2.0.1":
-  version: 2.0.3
-  resolution: "eslint-plugin-ft-flow@npm:2.0.3"
+"eslint-plugin-ft-flow@npm:^3.0.11":
+  version: 3.0.11
+  resolution: "eslint-plugin-ft-flow@npm:3.0.11"
   dependencies:
     lodash: "npm:^4.17.21"
     string-natural-compare: "npm:^3.0.1"
   peerDependencies:
-    "@babel/eslint-parser": ^7.12.0
-    eslint: ^8.1.0
-  checksum: 10c0/171f6862f7be3c66a415c2ebf14a6e29ade78b661a16f344b78fbefeaeed97fc7f2c710c0d3a2c2df2bbb614b282eaef830993c2aac83b13324cd8c2f9497ea6
+    eslint: ^8.56.0 || ^9.0.0
+    hermes-eslint: ">=0.15.0"
+  checksum: 10c0/025b3736d99d2831c6d493421fbfa880b0aeef9752d3b677972c7100e5ba424368525bc15b34604f02d18807bfa7b1bcaa2c3f37552381f2ce45283faa5989d5
   languageName: node
   linkType: hard
 
@@ -3788,13 +3794,6 @@ __metadata:
   version: 2.1.0
   resolution: "human-signals@npm:2.1.0"
   checksum: 10c0/695edb3edfcfe9c8b52a76926cd31b36978782062c0ed9b1192b36bebc75c4c87c82e178dfcb0ed0fc27ca59d434198aac0bd0be18f5781ded775604db22304a
-  languageName: node
-  linkType: hard
-
-"humanize-duration@npm:^3.34.0":
-  version: 3.34.0
-  resolution: "humanize-duration@npm:3.34.0"
-  checksum: 10c0/58f6399835a23d8ff303bf9de0a09ed8db1e42eb028f3eb04e0682f1f711d810f9a8b04668721dbcdd14d776b0d3ffb9dc136e3cb0e377e5a58bc4483ac4ea19
   languageName: node
   linkType: hard
 
@@ -4931,9 +4930,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"lint-staged@npm:^17.6.3":
-  version: 17.6.3
-  resolution: "lint-staged@npm:17.6.3"
+"lint-staged@npm:^17.7.0":
+  version: 17.7.0
+  resolution: "lint-staged@npm:17.7.0"
   dependencies:
     picomatch: "npm:^4.0.7"
     string-argv: "npm:^0.4.0"
@@ -4944,7 +4943,7 @@ __metadata:
       optional: true
   bin:
     lint-staged: bin/lint-staged.js
-  checksum: 10c0/0e80bedea1aa080fbf57eaf82541201a1f181467fccf047f12b7245c082ac47bcc565adac9839f4fb3b0f19e0313b3b635b9cebbf83bd0ad74d7d58910ac020b
+  checksum: 10c0/dec222c7de410e3c5c365e95f2697406368a08184251cee59ba28ac9f0b7d52e35391a3083425f141da8402e85f3d12084cc4e0986a989545b84bc6c2f2c9434
   languageName: node
   linkType: hard
 
@@ -4998,10 +4997,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"lru-cache@npm:11.5.4":
-  version: 11.5.4
-  resolution: "lru-cache@npm:11.5.4"
-  checksum: 10c0/695efc15b42b4e2bf7871dc4b326bad1d85b87c05a32175ccfa2813685db417a2b65fe4677c410d0cd86954c0673cab658c0228b4509890b8157dfa2de02e95f
+"lru-cache@npm:11.6.0":
+  version: 11.6.0
+  resolution: "lru-cache@npm:11.6.0"
+  checksum: 10c0/ed8fa3a937130f927be3aca00c58293841bf516dea3fe1e7de11d685941fc9c090dc3345d8e664647af4d4b3c9d095913b7f7eb5ba345068903efb66c940c8a3
   languageName: node
   linkType: hard
 
@@ -5840,12 +5839,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"semver@npm:7.8.5, semver@npm:^7.8.5":
-  version: 7.8.5
-  resolution: "semver@npm:7.8.5"
+"semver@npm:7.8.6":
+  version: 7.8.6
+  resolution: "semver@npm:7.8.6"
   bin:
     semver: bin/semver.js
-  checksum: 10c0/b1f3127a5be8125a94f37188b361c212466c292c6910adce3ec106cff5dc211ccaedc4739c11bb70fda59d6fc1f040a9bca289f4e093451521a2372e5231fe0c
+  checksum: 10c0/bf0a4d16eb067e5391323649e46b4a268644d7f8ee88e37c7668d35e861ec145b6e7df576d898007fc0d9a2cedcbc33f71460aa3bbea18eedfa5af58c064d7fe
   languageName: node
   linkType: hard
 
@@ -5864,6 +5863,15 @@ __metadata:
   bin:
     semver: bin/semver.js
   checksum: 10c0/8f096ca9b80ffd47b308d03f9ce8c873e27e2983f36023c559cdc92c51e8433fc23ebbfe57ec9623fc155636a6961ee989501099841ae4bb1babc8d2b3f048cd
+  languageName: node
+  linkType: hard
+
+"semver@npm:^7.8.5":
+  version: 7.8.5
+  resolution: "semver@npm:7.8.5"
+  bin:
+    semver: bin/semver.js
+  checksum: 10c0/b1f3127a5be8125a94f37188b361c212466c292c6910adce3ec106cff5dc211ccaedc4739c11bb70fda59d6fc1f040a9bca289f4e093451521a2372e5231fe0c
   languageName: node
   linkType: hard
 

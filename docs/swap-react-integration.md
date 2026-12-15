@@ -478,7 +478,9 @@ A CEP-18 swap approves a bounded amount derived from the trade — never an infi
 but whatever the swap did not spend stays granted afterwards, including after one that reverted
 on chain. Read the standing amount with `dexContractRepository.getAllowance(...)`, and build a
 revocation with `dexContractRepository.buildRevokeApprovalTransaction(...)` (an `approve` of `0`,
-submitted the same way as any other build).
+submitted the same way as any other build). Its entry point is checked like any approval's (its
+decimals are not): for a token whose `approve` runs with the owner's authority, or cannot be
+checked, the build throws `ApprovalEntryPointError` and core offers no way to revoke.
 
 Nothing revokes automatically. It is a third signature, confirmation and payment on top of the
 swap, it cannot run on the paths where signing itself failed, and it throws away the saving of a
