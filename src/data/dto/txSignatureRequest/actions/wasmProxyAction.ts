@@ -75,16 +75,18 @@ function isPurseReference(value: CLValue): boolean {
   }
 }
 
-/** The SDK keeps one entry per repeated key but re-encodes the original entry count. */
+/** True when the card cannot show every encoded entry: a key repeats or two keys print alike. */
 function isMapWithRepeatedKey(value: CLValue): boolean {
   if (value.type.getTypeID() !== TypeID.Map || !value.map) {
     return false;
   }
 
+  const entries = value.map.getData();
   const bytes = value.bytes();
   const encodedCount = new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0, true);
+  const shownKeys = new Set(entries.map(entry => entry.inner1.toString()));
 
-  return encodedCount !== value.map.getData().length;
+  return encodedCount !== entries.length || shownKeys.size !== entries.length;
 }
 
 /**

@@ -179,6 +179,13 @@ describe('getTxSignatureRequestWasmProxyAction — embedded args', () => {
     expect(run(proxyArgs({ args: embedded(oneArg(valueHex, typeHex)) }))).toBeNull();
   });
 
+  it('is not a proxy action for a map whose keys print alike', () => {
+    const nonCanonicalFive = '020500';
+    const value = '02000000' + '0105' + '0100000000000000' + nonCanonicalFive + '0200000000000000';
+
+    expect(run(proxyArgs({ args: embedded(oneArg(value, '110805')) }))).toBeNull();
+  });
+
   it('accepts a nested map without a repeated key', () => {
     const inner = '01000000' + '0100000061' + '0100000000000000';
     const action = run(
