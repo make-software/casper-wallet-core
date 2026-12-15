@@ -43,6 +43,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `ICasperLedgerServiceOptions.onCallbackError`, `ICasperRpcOptions.referrerMode: 'none'`.
 - `TxSignatureRequestRepository` takes an optional trailing `ILogger`; `setupSigningRepositories`
   passes its `log`.
+- `ITxSignatureRequestAssociatedKeysAction` gains `entryPoint`, `args` and `keysUpdate`. When
+  `keysUpdate` is set, render its keys, weights and thresholds, each compared with the sender's
+  account; when it is `null`, render `entryPoint` and `args` the way an `UNKNOWN` action is
+  rendered. Code that builds this action by hand must supply all three fields.
 
 ### Changed
 

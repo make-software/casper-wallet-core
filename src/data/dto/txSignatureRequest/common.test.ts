@@ -395,4 +395,46 @@ describe('getWasmProxyContractPackageHash', () => {
 
     expect(checkIsWasmProxyTx(tx, true)).toBe(false);
   });
+
+  const KEY_A = 'aa'.repeat(32);
+  const KEY_B = 'bb'.repeat(32);
+
+  it('includes the keys of a decoded ASSOCIATED_KEYS update', () => {
+    const hashes = getAccountHashesFromTxSignatureRequest(
+      baseRequest({
+        action: {
+          type: 'ASSOCIATED_KEYS',
+          args: {},
+          keysUpdate: { keys: [{ accountHash: KEY_A }, { accountHash: KEY_B }] },
+        } as never,
+      }),
+    );
+
+    expect(hashes).toEqual(expect.arrayContaining([KEY_A, KEY_B]));
+  });
+
+  it('includes account links from ASSOCIATED_KEYS fallback args', () => {
+    const hashes = getAccountHashesFromTxSignatureRequest(
+      baseRequest({
+        action: {
+          type: 'ASSOCIATED_KEYS',
+          keysUpdate: null,
+          args: { account: { type: 'accountLink', value: KEY_A } },
+        } as never,
+      }),
+    );
+
+    expect(hashes).toContain(KEY_A);
+  });
+
+  it('returns only signer hashes for ASSOCIATED_KEYS without keys', () => {
+    const hashes = getAccountHashesFromTxSignatureRequest(
+      baseRequest({
+        action: { type: 'ASSOCIATED_KEYS', keysUpdate: null, args: {} } as never,
+      }),
+    );
+
+    expect(hashes).not.toContain(KEY_A);
+    expect(hashes.length).toBeGreaterThan(0);
+  });
 });
