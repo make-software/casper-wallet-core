@@ -11,7 +11,7 @@ import {
   getBlockExplorerContractPackageUrl,
   getDecimalTokenBalance,
 } from '../../../../utils';
-import { getTxSignatureRequestArgs } from './argumentsParser';
+import { getTxSignatureRequestArgs, hidesMapEntries } from './argumentsParser';
 import { getWasmProxyContractPackageHash } from '../common';
 import { getCsprFiatAmount } from '../../common';
 import { blake2b } from '@noble/hashes/blake2';
@@ -37,31 +37,39 @@ function decodeEmbeddedArgs(value: CLValue): Maybe<Args> {
   }
 }
 
-function holdsPurseReference(value: CLValue): boolean {
+function someNested(value: CLValue, test: (value: CLValue) => boolean): boolean {
+  if (test(value)) {
+    return true;
+  }
+
+  const some = (inner: CLValue) => someNested(inner, test);
+
+  switch (value.type.getTypeID()) {
+    case TypeID.Option:
+      return value.option?.inner ? some(value.option.inner) : false;
+    case TypeID.Result:
+      return value.result ? some(value.result.inner) : false;
+    case TypeID.List:
+      return value.list?.elements.some(some) ?? false;
+    case TypeID.Map:
+      return value.map?.getData().some(entry => some(entry.inner1) || some(entry.inner2)) ?? false;
+    case TypeID.Tuple1:
+      return value.tuple1 ? some(value.tuple1.value()) : false;
+    case TypeID.Tuple2:
+      return value.tuple2?.value().some(some) ?? false;
+    case TypeID.Tuple3:
+      return value.tuple3?.value().some(some) ?? false;
+    default:
+      return false;
+  }
+}
+
+function isPurseReference(value: CLValue): boolean {
   switch (value.type.getTypeID()) {
     case TypeID.URef:
       return true;
     case TypeID.Key:
       return Boolean(value.key?.uRef);
-    case TypeID.Option:
-      return value.option?.inner ? holdsPurseReference(value.option.inner) : false;
-    case TypeID.Result:
-      return value.result ? holdsPurseReference(value.result.inner) : false;
-    case TypeID.List:
-      return value.list?.elements.some(holdsPurseReference) ?? false;
-    case TypeID.Map:
-      return (
-        value.map
-          ?.getData()
-          .some(entry => holdsPurseReference(entry.inner1) || holdsPurseReference(entry.inner2)) ??
-        false
-      );
-    case TypeID.Tuple1:
-      return value.tuple1 ? holdsPurseReference(value.tuple1.value()) : false;
-    case TypeID.Tuple2:
-      return value.tuple2?.value().some(holdsPurseReference) ?? false;
-    case TypeID.Tuple3:
-      return value.tuple3?.value().some(holdsPurseReference) ?? false;
     default:
       return false;
   }
@@ -70,7 +78,8 @@ function holdsPurseReference(value: CLValue): boolean {
 /**
  * The proxy approval card, or null when the session must be shown as plain WASM: no target
  * package or entry point, a package-hash clash, a non-U512 `attached_value`, embedded args that
- * do not re-serialise to their exact bytes, or an embedded arg carrying a URef at any depth.
+ * do not re-serialise to their exact bytes, or an embedded arg carrying a URef or a map with a
+ * repeated key at any depth.
  */
 export function getTxSignatureRequestWasmProxyAction(
   tx: Transaction,
@@ -106,7 +115,12 @@ export function getTxSignatureRequestWasmProxyAction(
   if (args) {
     embeddedArgs = decodeEmbeddedArgs(args);
 
-    if (!embeddedArgs || [...embeddedArgs.args.values()].some(holdsPurseReference)) {
+    if (
+      !embeddedArgs ||
+      [...embeddedArgs.args.values()].some(
+        value => someNested(value, isPurseReference) || someNested(value, hidesMapEntries),
+      )
+    ) {
       return null;
     }
   }

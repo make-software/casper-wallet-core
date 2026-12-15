@@ -77,6 +77,13 @@ const submitLeg = async function* (
 
   try {
     built = await build();
+
+    if (signal.aborted) {
+      yield { type: 'cancelled', leg };
+
+      return false;
+    }
+
     hash = await deps.casperTransactionsRepository.sendDexTransaction({
       built,
       network: deps.network,
@@ -90,13 +97,13 @@ const submitLeg = async function* (
     return false;
   }
 
+  yield legSentEvent(leg, hash);
+
   if (signal.aborted) {
     yield { type: 'cancelled', leg };
 
     return false;
   }
-
-  yield legSentEvent(leg, hash);
 
   if (!awaitSettlement) {
     return true;

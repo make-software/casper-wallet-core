@@ -19,7 +19,7 @@ import {
 import { BLOCK_INTERVAL_MS } from '../../../domain/constants';
 import type { CasperNetwork } from '../../../domain/common/common';
 import type { IDexToken } from '../../../domain/swap';
-import { SwapQuoteType } from '../../../domain/swap';
+import { SwapQuoteMismatchError, SwapQuoteType } from '../../../domain/swap';
 import type { ITokenWithFiatBalance } from '../../../domain/tokens';
 
 const makeToken = (contractPackageHash: string, balance: string): ITokenWithFiatBalance =>
@@ -268,6 +268,23 @@ describe('useFetchSwapQuote auto-refresh', () => {
 
     await waitFor(() => expect(getQuote).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(getQuote.mock.calls.length).toBeGreaterThan(1), { timeout: 5000 });
+  }, 10000);
+
+  it('keeps re-quoting on the block schedule after the first quote fails', async () => {
+    const getQuote = jest
+      .fn()
+      .mockRejectedValueOnce(
+        new SwapQuoteMismatchError('1000000000', '999999999', SwapQuoteType.ExactIn),
+      )
+      .mockResolvedValue(QUOTE);
+    const nearlyDue = Date.now() - (BLOCK_INTERVAL_MS - 100);
+    const getLatestBlockTime = jest.fn().mockResolvedValue(nearlyDue);
+
+    const { result } = renderAutoRefreshing(getLatestBlockTime, getQuote);
+
+    await waitFor(() => expect(result.current.error).toBeTruthy());
+    await waitFor(() => expect(result.current.data).toEqual(QUOTE), { timeout: 5000 });
+    expect(result.current.error).toBeNull();
   }, 10000);
 
   // A failed block read used to set the interval to `false`, freezing the displayed quote for

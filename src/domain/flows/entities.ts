@@ -43,6 +43,7 @@ export interface IFlowHandle<TEvent, TResult> {
   readonly events$: Observable<TEvent>;
   /** Resolves when the flow reaches a terminal state. Never rejects. */
   readonly done: Promise<TResult>;
+  /** Stops the flow. A leg already broadcast is still reported `*:sent` with its hash, then `cancelled`. */
   cancel(): void;
 }
 

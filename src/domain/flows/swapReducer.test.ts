@@ -102,6 +102,29 @@ describe('swapFlowReducer', () => {
     expect(state.step).toBe('confirm');
   });
 
+  it('keeps the hash of a swap cancelled after it was sent', () => {
+    const state = reduceAll([
+      { type: 'swap:signing' },
+      { type: 'swap:sent', hash: '0xb' },
+      { type: 'cancelled', leg: 'swap' },
+    ]);
+
+    expect(state.step).toBe('confirm');
+    expect(state.swap).toEqual({ status: 'idle', hash: '0xb' });
+  });
+
+  it('keeps the hash of an approval cancelled after it was sent', () => {
+    const state = reduceAll([
+      { type: 'approval:checking' },
+      { type: 'approval:signing' },
+      { type: 'approval:sent', hash: '0xa' },
+      { type: 'cancelled', leg: 'approval' },
+    ]);
+
+    expect(state.step).toBe('confirm');
+    expect(state.approval).toMatchObject({ status: 'idle', hash: '0xa' });
+  });
+
   it('records a ledger event without disturbing leg state', () => {
     const ledgerEvent = { status: 'waiting-response' } as unknown as ILedgerEvent;
 

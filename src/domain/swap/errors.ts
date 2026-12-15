@@ -1,4 +1,5 @@
 import { DomainError, HttpError, IDomainError } from '../common';
+import type { SwapQuoteType } from './entities';
 import { ISwapRepository } from './repository';
 import { Maybe } from '../../typings';
 
@@ -27,4 +28,28 @@ export class SwapError extends DomainError<SwapErrorType> implements ISwapError 
 
   data?: Maybe<string>;
   status?: number;
+}
+
+/**
+ * The trade API quoted a different exact-side amount (`amount_in` for ExactIn, `amount_out` for
+ * ExactOut) than was requested. Thrown by `ISwapRepository.getQuote`; still an `ISwapError` of
+ * type `'getQuote'`. Both amounts are raw base-unit strings.
+ */
+export class SwapQuoteMismatchError extends SwapError {
+  constructor(
+    readonly requestedAmount: string,
+    readonly quotedAmount: string,
+    readonly quoteType: SwapQuoteType,
+  ) {
+    super(
+      new Error(
+        `Quote exact-side amount ${quotedAmount} differs from requested ${requestedAmount}`,
+      ),
+      'getQuote',
+    );
+  }
+}
+
+export function isSwapQuoteMismatchError(error: unknown): error is SwapQuoteMismatchError {
+  return error instanceof SwapQuoteMismatchError;
 }

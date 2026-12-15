@@ -117,7 +117,7 @@ export function getTxSignatureRequestAuctionAction(
     ? getReservations(tx, spec.reservations, accountInfoMap)
     : null;
 
-  if (spec.reservations && !reservations) {
+  if (spec.reservations && !reservations?.length) {
     return null;
   }
 

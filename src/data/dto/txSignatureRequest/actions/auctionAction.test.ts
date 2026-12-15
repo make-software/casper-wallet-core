@@ -393,6 +393,17 @@ describe('getTxSignatureRequestAuctionAction — fallback to UNKNOWN', () => {
     expect(argNames(action.args)).toEqual(['reservations']);
   });
 
+  it('shows an empty cancel_reservations delegators list as UNKNOWN', () => {
+    const action = unknownOf(
+      native(EntryPoint.CancelReservations, {
+        validator: pk(VALIDATOR_A),
+        delegators: anyListArg(listBytes([])),
+      }),
+    );
+
+    expect(argNames(action.args)).toEqual(['delegators', 'validator']);
+  });
+
   it('shows undecodable cancel_reservations delegators as UNKNOWN', () => {
     const bytes = concatBytes(listBytes([delegatorPurseBytes(PURSE)]), Uint8Array.of(0));
     const action = unknownOf(

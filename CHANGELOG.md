@@ -4,307 +4,107 @@ All notable changes to **CasperWalletCore** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased] — casper-js-sdk 5.4.0
+## [2.2.0] - Unreleased
 
-### Changed
+**Release with the app update.**
 
-- `casper-js-sdk` 5.3.1 → 5.4.0. Its stricter parsing rejects more malformed transaction JSON as
-  `InvalidTransactionJsonError`, and RPC calls now time out after 300 s.
-- `buildAuctionManagerTransactions` returns no `fallbackDeploy` on a chain whose auction contract
-  hash the SDK does not know (devnet); on such a chain a Casper 1.x build throws.
-  `IBuiltCasperTransaction.fallbackDeploy` is optional; the CSPR, CEP-18 and NFT builders return
-  `IBuiltCasperTransfer`, where it is required.
-- `getAccountHashFromPublicKey` still hashes a key that is not a curve point, which the SDK's
-  `PublicKey.fromHex` now rejects.
-
-## [Unreleased] — Ledger and software signing parity
-
-**Release with the app update.** New error message key `'errors:fallback-deploy-mismatch'`.
-
-### Added
-
-- `FallbackDeployMismatchError` (`CasperTransactionsError`, type `'signature'`, `field` names
-  the first difference). The Ledger service throws it from `getSignedTransaction` when the
-  fallback Deploy does not match the TransactionV1, before the device is asked to sign. The check
-  reads the signed bytes, not the `Transaction` wrapper's copied fields. A transaction or fallback
-  whose hashes do not match its body fails as `'hash'`, as does a session or payment setting more
-  than one variant; a V1 scheduled for later fails as `'scheduling'`, and
-  a stored V1 not on VM1 as `'target'`. A Deploy cannot pin a protocol major, so pass a fallback
-  only when the contract version alone resolves to the same contract.
-- `getNftTransferEntryPoint(standard)`: `transfer_from` for CEP-95, else `transfer`.
-- `ICasperLedgerServiceOptions.onCallbackError(e)`: receives what a `supportsTransactionV1Cb`
-  threw or rejected with. Signing no longer leaves that rejection unhandled; the signature is
-  returned either way, even if `onCallbackError` itself throws.
-
-### Changed
-
-- The CSPR, CEP-18, NFT and auction builders give the transaction and the fallback Deploy the
-  same `gasPrice` and the same timestamp (one is generated when none is passed), on every API
-  version.
-- A CSPR memo must be a decimal u64; anything else is refused before building. Memo `"0"` is
-  transfer id 0 on both forms (the TransactionV1 dropped it before).
-- The auction builder adds `new_validator` only for `REDELEGATE`, and refuses a redelegate
-  without one on every API version.
-- Ledger: an account index must be an integer in [0, 2^31) (`InvalidIndex` otherwise);
-  `signMessage` checks the device key at the index like `signTransaction` (`MsgSignatureFailed`
-  on a mismatch), so it now needs `account.publicKey`, and both compare keys case-insensitively; the app major is read from the
-  whole first version segment, so `10.x` apps take the TransactionV1 path; a signature that is
-  not 64 bytes (65 with the V byte) fails; `getSignedTransaction` verifies the signed
-  transaction and fails with `SignatureFailed` if it does not verify (the event's `error` names
-  the cause), leaving no approval on the transaction it was given.
-
-## [Unreleased] — Hardening: unknown amounts, unknown networks, digest and date input
+- Add the new error message keys: `errors:fallback-deploy-mismatch`,
+  `errors:token-decimals-mismatch`, `errors:unverified-token-decimals`,
+  `errors:caller-entry-point`, `errors:unverified-entry-point`.
+- Render the new signing-card fields, or that data is shown nowhere: auction `args` and
+  `reservations`; unknown-contract `burn` and `namedKey`; WASM proxy `proxyArgs` and
+  `formattedAttachedValue`; NFT `args`, `ownerKey` and `ownerAccountInfo`; a warning for any
+  `accountAuthority` entry.
+- Render the fee from `payment.kind`. A known fee is now the maximum fee
+  (`gasLimit × gasPriceMultiplier`), not the gas limit; otherwise `formattedPaymentAmount` is
+  `'N/A'`.
+- Show no amount when an action has `isAmountUnknown`.
+- Swap: disable the swap action on `quotedTrade === null`. A `swapHash` or `wrapHash` on a
+  `cancelled` flow result means the transaction was sent: do not offer to resubmit it.
 
 ### Added
 
-- `isAmountUnknown` on the CEP-18, AUCTION and CSPR_MARKET signing-request actions. When true,
-  `amount`, `decimalAmount` and `formattedDecimalAmount` are `'N/A'` and `fiatAmount` is `''`:
-  show no amount for the action. An auction entry point that moves no CSPR (`activate_bid`,
-  `change_bid_public_key`, `add_reservations`, `cancel_reservations`) has a known amount of `'0'`
-  and no fiat value.
-- `getCasperSdkChainName(network)`: the SDK chain name of a `CasperNetwork`; throws on an
-  unknown one.
-
-### Changed
-
-- A CEP-18 or CSPR.market call with no `amount` (or a CSPR.market `amount` that is not an
-  unsigned integer) no longer shows `'0'`.
-- The CSPR, CEP-18, NFT and auction transaction builders and the DEX build methods throw on a
-  `network` that is not a `CasperNetwork` instead of building a mainnet transaction. The
-  repositories report it as `CasperTransactionsError` / `DexError`, before any node request.
-- `signDigest` and the EIP-712 digest-signing utils refuse anything but 32 bytes of hex
-  (optionally `0x`-prefixed) with an `EIP712Error` (`INVALID_PARAMS`).
-- EIP-712 `validAfter` is read as seconds at any magnitude, like `sigDeadline` and
-  `expiration`.
-- A token whose API `decimals` are not an integer in [0, 18] shows its raw balance and no fiat
-  value, keeps the API `decimals`, and no longer fails `getTokens`. Sending it stays refused by
-  the on-chain decimals check.
-- `useTokenBalances` (and so the swap and wrap hooks) formats a CEP-18 balance as the token's
-  `decimalBalance`, so it matches the token list, including the raw balance for untrusted
-  `decimals`. `useSwapTokens` and swap quotes scale amounts by the same rule, so such a token's
-  amounts are raw units; building its swap stays refused by the on-chain decimals check.
-
-## [Unreleased] — On-chain CEP-18 decimals
-
-**Release with the app update.** Two new error message keys,
-`errors:token-decimals-mismatch` and `errors:unverified-token-decimals`: add both to your message
-map.
-
-### Added
-
-- `TransferDecimalsError` (`sendTokenTransfer`) and `SwapDecimalsError`
-  (`buildApprovalTransaction`, `buildSwapTransaction`), each with a `Cep18DecimalsReason`
-  (`decimalsMismatch` or `unverifiedDecimals`), raised before signing.
-- `IBuildApprovalParams.decimals`: pass the token's `decimals` to have the approval checked.
-
-### Changed
-
-- A CEP-18 send is scaled with the token contract's on-chain `decimals`. A send, swap or checked
-  approval is refused when they differ from the API's or cannot be read. An unreachable node
-  fails it with the usual `CasperTransactionsError` or `DexError`.
-- `buildSwapTransaction` refuses a CSPR leg whose `decimals` are not `CSPR_COIN.decimals`.
-- The swap flow builds the swap once before it signs a required approval. A swap the repository
-  refuses ends the flow with `{ type: 'failed', leg: 'approval' }` and nothing signed.
-
-## [Unreleased] — Account authority: custom payment, Caller entry points, WASM spending limit
-
-**Release with the app update.** Two new error message keys, `errors:caller-entry-point` and
-`errors:unverified-entry-point`: add both to your message map. A CEP-18 or NFT send, or a DEX
-approval, now fails with `unverifiedEntryPoint` when the node's answer does not show the target
-entry point's type. An unreachable node (no response or an HTTP error status) fails it with the
-usual `CasperTransactionsError` or `DexError`; show your network error for those.
-
-### Added
-
+- `ITxSignatureRequest.payment`: `amount`, `fixed`, `prepaid` or `unknown` (with a `reason`:
+  `customPayment` or `unreadableAmount`).
 - `ITxSignatureRequest.accountAuthority`: why code in the request runs with the signer's
-  authority. `'customPayment'`, `'callerEntryPoint'` (the called entry point is `Caller`, or
-  `Session` in 1.x), `'unverifiedEntryPoint'` (its type could not be read, or is not one the
-  wallet knows), or `'upgradableTarget'` (the package's owner can still change what the call runs:
-  no version pinned, or a version that could resolve to another key, unless the package is
-  locked). Session WASM is not listed; it always runs with the account's authority. The action
-  card is unchanged. Show a warning for any entry.
-- `ITxSignatureRequestWasmAction.spendingLimit`: the most CSPR session WASM may spend from the
-  main purse. `null` under custom payment.
-- `TransferEntryPointError` (`sendTokenTransfer`, `sendNftTransfer`) and `ApprovalEntryPointError`
-  (`buildApprovalTransaction`, `buildRevokeApprovalTransaction`), each with `reason`, raised
-  before signing.
+  authority (`customPayment`, `callerEntryPoint`, `unverifiedEntryPoint`, `upgradableTarget`).
+- `ITxSignatureRequestWasmAction.spendingLimit`: the most CSPR session WASM may spend.
+- `isAmountUnknown` on the CEP-18, AUCTION and CSPR_MARKET actions.
+- Signing-card fields: auction `args`, `reservations`; unknown contract `burn`, `namedKey`,
+  `nativeEntryPoint`; WASM proxy `proxyArgs`, `attachedValue*`; NFT `ownerKey`, `ownerKeyType`,
+  `ownerAccountInfo`, `args`, `isTokenUnknown`.
+- CEP-95 `transfer_from`, `safe_transfer_from`, `approve` and `set_approval_for_all` reach the
+  NFT card.
+- Errors raised before signing: `TransferDecimalsError`, `SwapDecimalsError`,
+  `TransferEntryPointError`, `ApprovalEntryPointError`, `FallbackDeployMismatchError` (Ledger),
+  `SwapQuoteMismatchError` (`isSwapQuoteMismatchError`).
+- `IBuildApprovalParams.decimals`: checks the approval against the on-chain decimals.
+- `getCasperSdkChainName(network)`, `getNftTransferEntryPoint(standard)`.
+- `ICasperLedgerServiceOptions.onCallbackError`, `ICasperRpcOptions.referrerMode: 'none'`.
 - `TxSignatureRequestRepository` takes an optional trailing `ILogger`; `setupSigningRepositories`
-  passes its `log`. Entry point reads that fail for a reason other than the network are reported
-  through it.
+  passes its `log`.
 
 ### Changed
 
-- A CEP-95 transfer's fallback Deploy calls `transfer_from`, like the TransactionV1.
-- CEP-18 and NFT sends and DEX approvals and revokes check the token package before building and
-  pin the version they checked: version and protocol major in the TransactionV1, version in the
-  fallback Deploy. A package upgraded in between cannot swap in other code. A Deploy carries no
-  protocol major, so when the owner could still redirect its version (another major holds the same
-  version number, or it is not the network's current major) the send leaves out the fallback
-  Deploy, and an old Ledger app gets `TransactionForOldAppVersion`; on a 1.x network the send,
-  and a DEX approval built as a Deploy, fails with `unverifiedEntryPoint`.
-- Only `Called`, `Factory` and `Contract` entry points pass the check; any other type is
-  `unverifiedEntryPoint`. CEP-18 transfers are
-  now built by core, not by `casper-js-sdk`'s `makeCep18Transfer*`; without a pinned version the
-  output is the same.
-- The entry point check also reads packages stored as addressable entities (`package-…` and
-  `entity-contract-…`), so sends keep working if a network enables them. A contract name or
-  package name target on such a network still reports `unverifiedEntryPoint` on the signing
-  request.
-- The entry point check reads each contract version's record once per repository instance and
-  network, then from memory; the package is still read on every send and signing request.
-- A call pinned to the package's latest version keeps its CEP-18 or NFT card on the signing
-  request (`targetIsLatestPackageVersion`, read from the node); a DEX approval is a CEP-18 call. A
-  pinned older version, one that cannot be read, or a version-only pin the owner could redirect
-  still shows as an unknown contract call.
+- **Payment display**: `paymentAmount`, `formattedPaymentAmount` and `fiatPaymentAmount` hold the
+  maximum fee, or `'N/A'` / `''` when it is unknown: custom payment, a gas price tolerance below 1,
+  a native transfer on a chain other than `casper` / `casper-test`. A native transfer is charged
+  the network transfer cost (0.1 CSPR). Check `payment.kind` before any arithmetic on
+  `paymentAmount`.
+- **Signing-card recognition**:
+  - Auction, Associated Key Manager and CSPR.market calls are recognised only by contract or
+    package hash. A call by name is an unknown contract call (`contractName: 'named key: <name>'`),
+    as is an auction call with missing or mistyped arguments.
+  - A WASM proxy call needs the API to name the session's module hash and well-formed arguments;
+    otherwise it is plain WASM. Proxy `args` holds only the target entry point's arguments.
+  - NFT recipient, owner, token and collection come from the standard's arguments and the called
+    package; look-alike arguments move to `args`. An unreadable token gives an unknown contract
+    call.
+  - A call pinned to an older or unverifiable package version shows as an unknown contract call.
+  - A CEP-18 or CSPR.market call without a readable amount shows `'N/A'`, not `'0'`.
+  - `prepareSignatureRequest` rejects unparseable JSON with `InvalidTransactionJsonError`.
+- **Transaction building**:
+  - CEP-18 and NFT sends and DEX approvals and revokes check the entry point type and pin the
+    package version they checked. When the version could be redirected, the fallback Deploy is
+    left out (an old Ledger app gets `TransactionForOldAppVersion`); on a 1.x network the call
+    fails with `unverifiedEntryPoint`.
+  - CEP-18 sends and swaps use the token's on-chain `decimals`, and are refused when these differ
+    from the API's or cannot be read. A swap's CSPR leg must use CSPR decimals.
+  - Builders throw on an unknown `network` instead of building for mainnet.
+  - The transaction and its fallback Deploy share `gasPrice` and timestamp. A CSPR memo must be a
+    decimal u64; a redelegate requires `new_validator`.
+  - `buildAuctionManagerTransactions` returns no `fallbackDeploy` on a chain whose auction
+    contract the SDK does not know (devnet); `IBuiltCasperTransaction.fallbackDeploy` is optional.
+- **Ledger**: the account index must be an integer in [0, 2^31); `signMessage` checks the device
+  key and needs `account.publicKey`; `10.x` apps take the TransactionV1 path; signatures are
+  verified after signing (`SignatureFailed`).
+- **Swap**:
+  - The swap is built before its approval is signed; a refused swap fails with
+    `leg: 'approval'` and nothing signed.
+  - `getQuote` rejects a quote whose exact-side amount differs from the request
+    (`SwapQuoteMismatchError`) or whose bound-side amount is not a positive integer.
+  - `useSwapTokens`: `quotedTrade` is `null` and `isFormValid` is `false` while
+    `quoteData.error` is set.
+  - `useFetchSwapQuote` keeps refreshing after a failed first fetch.
+- **Tokens**: a token whose API `decimals` are not an integer in [0, 18] shows its raw balance and
+  no fiat, and no longer fails `getTokens`. `useTokenBalances` and swap amounts follow the same
+  rule.
+- **EIP-712**: `signDigest` and the digest utils accept only 32 bytes of hex; `validAfter` is read
+  as seconds.
+- `casper-js-sdk` 5.3.1 → 5.4.1: stricter transaction JSON parsing, 300 s RPC timeout.
 
 ### Fixed
 
-- Signing requests now read the node with the `rpcOptions` given to `setupRepositories`.
-  Previously they ignored them, so on React Native the CSPR.cloud node answered 401 and the
-  request lost the sender's on-chain account (associated keys, signatures collected). No
-  consumer change. `ICasperRpcOptions.referrerMode` accepts a new value, `'none'`.
-
-## [Unreleased] — Payment display: pricing modes and custom payment
-
-**Release with the app update.** `formattedPaymentAmount` is now `'N/A'` for Fixed, Prepaid and
-unknown payments, so an app that appends ` CSPR` to it shows "N/A CSPR". With a known amount the
-three payment strings now hold the maximum fee (`gasLimit × gasPriceMultiplier`), not the gas limit.
-Render the fee from `payment.kind`.
-
-### Added
-
-- `ITxSignatureRequest` gains `payment`: a known CSPR amount (`kind: 'amount'`, with its gas
-  price tolerance), Fixed pricing (`kind: 'fixed'`, gas price tolerance and additional
-  computation factor, no amount), Prepaid pricing (`kind: 'prepaid'`, receipt hash) or an unknown
-  amount (`kind: 'unknown'`; `reason: 'customPayment'` for a Deploy with payment code or a
-  TransactionV1 with `standard_payment: false`, `'unreadableAmount'` otherwise). Render the fee
-  from `payment.kind`.
-- In the `amount` payment, `amount`, `decimalAmount`, `formattedDecimalAmount` and `fiatAmount`
-  are the maximum fee, the most the signature authorises: `gasLimit × gasPriceMultiplier`.
-  `gasPriceMultiplier` is the gas price tolerance, or 1 for a TransactionV1 native transfer, which
-  pays a flat cost. `gasLimit` is the limit in motes at gas price 1; the node charges it at the era
-  gas price, which can rise up to the tolerance.
-
-### Changed
-
-- With a known amount, `paymentAmount`, `formattedPaymentAmount` and `fiatPaymentAmount` are the
-  maximum fee (`payment.amount`, `formattedDecimalAmount` and `fiatAmount`); they were the gas
-  limit, which understates the fee whenever the gas price tolerance is above 1.
-- Without a known amount, `paymentAmount` and `formattedPaymentAmount` are `'N/A'` (the latter
-  was `'0'`) and `fiatPaymentAmount` is `''`. A Fixed or Prepaid request with a fiat rate no longer
-  throws. `paymentAmount` is now also `'N/A'` for inputs that used to give a number: a native
-  transfer on a chain other than `casper` and `casper-test`, a TransactionV1 with `standard_payment: false`, a gas price
-  tolerance below 1, and a custom-payment Deploy with an `amount` argument. Do no arithmetic on
-  `paymentAmount` without checking `payment.kind`.
-- A gas price tolerance below 1 (a TransactionV1 `gas_price_tolerance` or a Deploy header
-  `gas_price` of `0`) has no known amount (`reason: 'unreadableAmount'`), instead of a `0` maximum.
-- A Deploy with custom payment (payment code or a stored-contract payment) and a TransactionV1
-  with `standard_payment: false`, native transfers included, have no known amount
-  (`reason: 'customPayment'`), even with an `amount` argument: the node charges what the payment
-  code deposits. A TransactionV1 with `standard_payment: false` showed its `payment_amount`.
-- A Deploy's standard payment is read exactly from its `amount` argument, also above 2^53 motes;
-  a missing or non-U512 `amount` is unknown, not `0`.
-- A native CSPR transfer with standard payment on chain `casper` or `casper-test` is charged the network
-  transfer cost (`NATIVE_TRANSFER_GAS_LIMIT`, 0.1 CSPR), not the payment it states: the node
-  charges that cost instead. A TransactionV1 transfer pays it flat, so its maximum fee is
-  `gasLimit` whatever its gas price tolerance; a Deploy transfer pays it at the gas price, so its
-  maximum is `gasLimit × gasPriceTolerance`. On any other chain name, aliases such as `mainnet`
-  or `x:casper` included, it has no known amount (`reason: 'unreadableAmount'`).
-- A TransactionV1 PaymentLimited amount of `0` is a known `'0'` (it was `'N/A'`).
-- `prepareSignatureRequest` rejects transaction JSON the SDK cannot parse with
-  `InvalidTransactionJsonError`; it was a generic `TxSignatureRequestError`. With casper-js-sdk
-  5.4.0 this includes a Deploy session or payment, a TransactionV1 pricing mode or a stored target
-  that sets more than one variant.
-
-## [Unreleased] — Native and system-contract actions: auction arguments, reservations, Burn, hash-only classification
-
-**Release with the app update.** Reservation lists, the native Burn amount, the named key a call
-targets and the auction card's leftover arguments exist only in the new fields below. An app that
-bumps core without rendering `reservations` and `args` on the auction card, and `burn` and
-`namedKey` on the unknown-contract card, shows no reservation list and shows Burn as raw
-arguments.
-
-### Added
-
-- `ITxSignatureRequestAuctionAction` gains `args` (arguments the card does not show elsewhere,
-  such as `delegator`, `delegation_rate`, or an unexpected `new_validator` on `delegate`) and
-  `reservations` (each delegator with its validator and delegation rate for `add_reservations`
-  and `cancel_reservations`; null otherwise).
-- `ITxSignatureRequestUnknownContractAction` gains `burn` (a native Burn's CSPR amount and source
-  purse; null otherwise), `namedKey` (the named key a call targets by name; null otherwise) and
-  `nativeEntryPoint` (the native entry point's name; null for a contract call). Tell a native
-  action from a contract entry point of the same name by `nativeEntryPoint`, not `entryPoint`.
-
-### Changed
-
-- Auction, Associated Key Manager and CSPR.market calls are recognised only by contract hash or
-  package hash. A call that targets a contract by name or package name is an unknown contract
-  call whose `contractName` is `named key: <name>`.
-- Each auction entry point reads its own arguments. `delegate` shows `validator` even when a
-  `new_validator` argument is present. `add_bid` and `withdraw_bid` show `public_key` as
-  `toValidator`. `change_bid_public_key` shows the old key as `fromValidator` and the new key as
-  `toValidator`. `add_reservations` has `toValidator: null`; each reservation names its validator.
-- An auction call with a missing or mistyped argument, an unreadable reservation list, or an
-  entry point the auction card does not know is shown as an unknown contract call that lists
-  every argument.
-- An unknown-contract card for a native entry point (such as `Burn`) carries the entry point's
-  name in `entryPoint`; it was `''`. A contract call to the auction by hash shows its entry point
-  name; it was `Custom`.
-
-## [Unreleased] — WASM proxy approval card: attached value, separate arguments, strict recognition
-
-**Release with the app update.** A proxy call's outer arguments and attached CSPR exist only in
-the new fields below. An app that bumps core without rendering `proxyArgs` and
-`formattedAttachedValue` shows them nowhere.
-
-### Added
-
-- `ITxSignatureRequestWasmProxyAction` gains `proxyArgs` (signed session arguments other than
-  the proxy's own; not passed to the target entry point) and `attachedValue`, `attachedValueDecimal`,
-  `formattedAttachedValue`, `attachedValueFiat` (CSPR the proxy attaches; null when absent).
-
-### Changed
-
-- `args` on the proxy card holds only the arguments passed to the target entry point. Outer
-  arguments with the same name no longer appear in it.
-- A session is a proxy call only when the API's answer names the session's module hash. Any
-  other answer, an empty one, or an error shows the request as plain WASM.
-- A proxy session whose target package arg is not a 32-byte `ByteArray`, whose `package_hash`
-  and `contract_package_hash` differ, whose embedded
-  arguments do not re-serialise to their exact bytes or carry a URef at any depth, whose `args`
-  is not a byte list, or whose `attached_value` is not U512 is shown as plain WASM.
-
-### Fixed
-
-- A map argument on any contract-call card, and a CSPR.market `tokens` map, now lists an entry
-  keyed `"__proto__"`; it was dropped before.
-
-## [Unreleased] — NFT approval card: parties and token per standard
-
-**Release with the app update.** CEP-95 calls now reach the NFT card, and that card's leftover
-arguments and owner exist only in the new fields below. An app that bumps core without rendering
-`args`, `ownerKey` and `ownerAccountInfo` on the NFT card shows those arguments nowhere.
-
-### Added
-
-- `ITxSignatureRequestNFTAction` gains `ownerKey`, `ownerKeyType`, `ownerAccountInfo` (the account
-  the token moves from, or null), `args` (arguments the card does not show elsewhere) and
-  `isTokenUnknown`. Render `args` and the owner on the NFT card.
-- CEP-95 (`ContractTypeId.CEP95NFT`) `transfer_from`, `safe_transfer_from`, `approve` and
-  `set_approval_for_all` are NFT actions in the signing path. Deploy history is unchanged.
-
-### Changed
-
-- NFT recipient, owner and token are read from the argument the contract's standard and entry
-  point define. Look-alike arguments (`recipient`, `token_ids`, …) no longer override them and
-  appear in `args` instead.
-- An NFT request whose token is missing, ambiguous, mistyped or not displayable is returned as an
-  unknown contract call, so `isTokenUnknown` is never `true` on a signing request.
-- `collectionHash`, `collectionName` and token links on the NFT signing card come from the called
-  package, not from a `collection` argument.
-- `getContractNftUrl` percent-encodes the token id.
-- NFT metadata values over 10,000 characters are cut to that length plus `…` and are never used as
-  a preview URL.
+- Signing requests use the `rpcOptions` given to `setupRepositories` (the CSPR.cloud node
+  answered 401 on React Native).
+- Swap and wrap `cancel()` no longer drops a broadcast transaction: the flow emits `*:sent`, then
+  `cancelled` with the hashes. Swap `cancel()` during a build stops before anything is signed.
+- Ledger: a rejected `supportsTransactionV1Cb` is no longer unhandled.
+- A Deploy's standard payment above 2^53 motes is read exactly.
+- A map argument keyed `"__proto__"` is no longer dropped. A map whose key repeats or whose keys
+  print alike is shown as a `list` of `[key, value]` tuples, so every entry is visible.
+- `getContractNftUrl` percent-encodes the token id; NFT metadata values over 10,000 characters
+  are truncated.
 
 ## [2.1.0] - 2026-11-02 — EIP-712: Permit2 and a stricter signing screen
 

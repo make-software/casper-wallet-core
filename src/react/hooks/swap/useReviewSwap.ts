@@ -21,7 +21,8 @@ export interface IUseReviewSwapParams extends Pick<
   deadline: number;
   /**
    * The tokens, amounts, route and quote type of one quote — `useSwapTokens` returns it as
-   * `quotedTrade`. `null` while no quote is in hand, which makes `confirmSwap` a no-op.
+   * `quotedTrade`. `null` while no quote is in hand or the latest quote fetch failed, which makes
+   * `confirmSwap` a no-op; disable the swap action on it.
    */
   trade: ISwapQuotedTrade | null;
   isOpen: boolean;

@@ -94,7 +94,9 @@ export const useFetchSwapQuote = ({
     enabled: Boolean(tokenIn && tokenOut && amount && amount !== '0'),
     refetchInterval: withAutoRefresh
       ? query => {
-          if (!query.state.data) {
+          // A failed first quote keeps the schedule too, or the form shows no quote until the
+          // user edits the amount.
+          if (!query.state.data && !query.state.error) {
             return false;
           }
 
