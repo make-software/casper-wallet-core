@@ -197,12 +197,45 @@ export interface ITxSignatureRequestCasperMarketAction
   readonly collectionName: Maybe<string>;
 }
 
+export type AssociatedKeyChangeKind = 'added' | 'updated' | 'unchanged' | 'omitted' | 'unknown';
+
+export interface IAssociatedKeyChange {
+  /** Account hash, hex without the `account-hash-` prefix. */
+  readonly accountHash: string;
+  readonly accountInfo: Maybe<IAccountInfo>;
+  /** Weight the call sets; null for an `omitted` key. */
+  readonly weight: Maybe<number>;
+  /** Weight on the sender's account now; null when the key is not associated or the state is unknown. */
+  readonly currentWeight: Maybe<number>;
+  readonly kind: AssociatedKeyChangeKind;
+}
+
+export interface IAssociatedKeysThresholdChange {
+  readonly value: number;
+  /** Null when the sender's account state is unknown. */
+  readonly currentValue: Maybe<number>;
+}
+
+/** A decoded `set_associated_keys` call compared with the sender's account on chain. */
+export interface IAssociatedKeysUpdate {
+  /** Keys of the call in call order, then `omitted` keys: associated now and absent from the call. */
+  readonly keys: IAssociatedKeyChange[];
+  readonly deploymentThreshold: IAssociatedKeysThresholdChange;
+  readonly keyManagementThreshold: IAssociatedKeysThresholdChange;
+  /** False when the node did not return the sender's account: every key is `unknown`, none `omitted`. */
+  readonly isCurrentStateKnown: boolean;
+}
+
 export interface ITxSignatureRequestAssociatedKeysAction
   extends ITxSignatureRequestAction, Pick<IAssociatedKeysDeploy, 'contractName'> {
   readonly type: 'ASSOCIATED_KEYS';
   readonly contractPackageHash: Maybe<string>;
   readonly contractHash: Maybe<string>;
   readonly contractLink: Maybe<string>;
+  readonly entryPoint: string;
+  readonly args: Record<string, ITxSignatureRequestArg>;
+  /** Null unless the call is `set_associated_keys` with exactly its four typed arguments; show `args` then. */
+  readonly keysUpdate: Maybe<IAssociatedKeysUpdate>;
 }
 
 export interface IAuctionReservation {

@@ -240,7 +240,7 @@ export function getTxSignatureRequestAction(
         network &&
         isContractSpecificContractCall(tx, AssociatedKeysContractInfo[network])
       ) {
-        return getTxSignatureRequestAssociatedKeysAction(tx, contractPackage);
+        return getTxSignatureRequestAssociatedKeysAction(tx, accountInfoMap, contractPackage);
       } else if (network && isContractSpecificContractCall(tx, CSPRMarketContractInfo[network])) {
         return getTxSignatureRequestCasperMarketAction(
           tx,
