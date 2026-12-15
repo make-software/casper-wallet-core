@@ -56,7 +56,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
     package hash. A call by name is an unknown contract call (`contractName: 'named key: <name>'`),
     as is an auction call with missing or mistyped arguments.
   - A WASM proxy call needs the API to name the session's module hash and well-formed arguments;
-    otherwise it is plain WASM. Proxy `args` holds only the target entry point's arguments.
+    otherwise it is plain WASM. Proxy `args` holds only the target entry point's arguments; a map
+    with a repeated key shows its last value.
   - NFT recipient, owner, token and collection come from the standard's arguments and the called
     package; look-alike arguments move to `args`. An unreadable token gives an unknown contract
     call.
@@ -91,7 +92,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   rule.
 - **EIP-712**: `signDigest` and the digest utils accept only 32 bytes of hex; `validAfter` is read
   as seconds.
-- `casper-js-sdk` 5.3.1 → 5.4.0: stricter transaction JSON parsing, 300 s RPC timeout.
+- `casper-js-sdk` 5.3.1 → 5.4.1: stricter transaction JSON parsing, 300 s RPC timeout.
 
 ### Fixed
 

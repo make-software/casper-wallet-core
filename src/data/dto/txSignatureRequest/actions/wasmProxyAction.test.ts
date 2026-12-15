@@ -158,9 +158,14 @@ describe('getTxSignatureRequestWasmProxyAction — embedded args', () => {
     expect(action?.args.m).toBeDefined();
   });
 
+  it('shows the last value of a repeated map key', () => {
+    const action = run(proxyArgs({ args: embedded(MAP_KEY_COLLISION) }));
+
+    expect(action?.args.m).toEqual({ type: 'map', value: { a: { type: 'number', value: '2' } } });
+  });
+
   it.each([
     ['duplicate argument names', DUPLICATE_NAMES],
-    ['a repeated map key', MAP_KEY_COLLISION],
     ['trailing bytes', `${ONE_AMOUNT_ARG}ff`],
     ['truncated bytes', ONE_AMOUNT_ARG.slice(0, -4)],
     ['an empty list', ''],

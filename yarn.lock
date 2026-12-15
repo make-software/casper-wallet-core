@@ -1819,7 +1819,7 @@ __metadata:
     "@zondax/ledger-casper": "npm:^2.7.1"
     apisauce: "npm:^3.2.2"
     big.js: "npm:^7.0.1"
-    casper-js-sdk: "npm:5.4.0"
+    casper-js-sdk: "npm:5.4.1"
     date-fns: "npm:^4.4.0"
     decimal.js: "npm:^10.6.0"
     deepmerge: "npm:^4.3.1"
@@ -2372,9 +2372,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"casper-js-sdk@npm:5.4.0":
-  version: 5.4.0
-  resolution: "casper-js-sdk@npm:5.4.0"
+"casper-js-sdk@npm:5.4.1":
+  version: 5.4.1
+  resolution: "casper-js-sdk@npm:5.4.1"
   dependencies:
     "@ethersproject/bignumber": "npm:^5.8.0"
     "@ethersproject/bytes": "npm:^5.8.0"
@@ -2390,7 +2390,7 @@ __metadata:
     eventsource: "npm:^3.0.7"
     ts-results: "npm:@casperlabs/ts-results@^3.3.5"
     typedjson: "npm:^1.8.0"
-  checksum: 10c0/36e3c2607d998c1b9442a6755c1423dacb1ac3a10726adeedb0d58af6cd2f650e3ad675e7e946221d7527b88aeb00130c775cd7dfaa87a9d998e2821ef7fada9
+  checksum: 10c0/4350608d9f57dcf86ae9efaaedbe3fecc2f404a00f9940ba2e1f427c73c29c1d6c5bb10195a0d6acf06b135bd7070e4e89da85d199f008df875e23b019956bf7
   languageName: node
   linkType: hard
 
