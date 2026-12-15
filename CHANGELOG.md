@@ -44,9 +44,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `TxSignatureRequestRepository` takes an optional trailing `ILogger`; `setupSigningRepositories`
   passes its `log`.
 - `ITxSignatureRequestAssociatedKeysAction` gains `entryPoint`, `args` and `keysUpdate`. When
-  `keysUpdate` is set, render its keys, weights and thresholds, each compared with the sender's
-  account; when it is `null`, render `entryPoint` and `args` the way an `UNKNOWN` action is
-  rendered. Code that builds this action by hand must supply all three fields.
+  `keysUpdate` is set, render its keys, weights and thresholds; when `isCurrentStateKnown` is
+  `true`, show each next to the sender's account, and when it is `false`, show the call's values
+  alone. When `keysUpdate` is `null`, render `entryPoint` and `args` the way an `UNKNOWN` action
+  is rendered. Code that builds this action by hand must supply all three fields.
+  `IAssociatedKeyChange` is a union on `kind`: `weight` is a number on every row but `omitted`,
+  and `currentWeight` is a number on `updated`, `unchanged` and `omitted`. `IAssociatedKeysUpdate`
+  is a union on `isCurrentStateKnown`. Always show a key's `accountHash`: its `accountInfo` name
+  and CSPR.name are chosen by the key's owner. Render an `omitted` key as one the call may remove,
+  not as unchanged.
 
 ### Changed
 
@@ -59,6 +65,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Auction, Associated Key Manager and CSPR.market calls are recognised only by contract or
     package hash. A call by name is an unknown contract call (`contractName: 'named key: <name>'`),
     as is an auction call with missing or mistyped arguments.
+  - An Associated Key Manager call without a `keysUpdate` reports its entry point in
+    `accountAuthority`, like an unknown contract call.
   - A WASM proxy call needs the API to name the session's module hash and well-formed arguments;
     otherwise it is plain WASM. Proxy `args` holds only the target entry point's arguments.
   - NFT recipient, owner, token and collection come from the standard's arguments and the called
