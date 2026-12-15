@@ -103,7 +103,8 @@ const auction = (over: object = {}, api = '2.0.0') =>
     api,
   );
 
-const fallbackOf = (built: IBuiltCasperTransaction) => Transaction.fromDeploy(built.fallbackDeploy);
+const fallbackOf = (built: IBuiltCasperTransaction) =>
+  Transaction.fromDeploy(built.fallbackDeploy!);
 
 const OTHER_CONTRACT = 'ee'.repeat(32);
 const WASM = Uint8Array.from([0x00, 0x61, 0x73, 0x6d]);
@@ -424,22 +425,91 @@ describe('assertFallbackEquivalent', () => {
       );
     });
   });
-  describe('refuses a fallback whose bytes say something else', () => {
+  describe('refuses a fallback whose item sets more than one variant', () => {
+    /** The SDK will not wrap such a Deploy, so the variant is added after wrapping. */
+    const withSecondVariant = (
+      deploy: Deploy,
+      part: 'session' | 'payment',
+      extra: Partial<ExecutableDeployItem>,
+    ) => {
+      const tampered = Transaction.fromDeploy(Deploy.fromJSON(Deploy.toJSON(deploy)));
+      Object.assign(tampered.getDeploy()![part], extra);
+      return tampered;
+    };
+
     it('a CSPR session that also carries module bytes', () => {
       const built = cspr();
-      const { transfer } = built.fallbackDeploy.session;
+      const { args } = built.fallbackDeploy.session.transfer!;
+
       expectMismatch(
         () =>
           assertFallbackEquivalent(
             built.transaction,
-            withBody(built.fallbackDeploy, {
-              session: item({ transfer, moduleBytes: new ModuleBytes(WASM, transfer!.args) }),
+            withSecondVariant(built.fallbackDeploy, 'session', {
+              moduleBytes: new ModuleBytes(WASM, args),
             }),
           ),
-        'target',
+        'hash',
       );
     });
 
+    it('a CEP-18 session that also calls another contract by hash', () => {
+      const built = cep18();
+      const versioned = built.fallbackDeploy.session.storedVersionedContractByHash!;
+
+      expectMismatch(
+        () =>
+          assertFallbackEquivalent(
+            built.transaction,
+            withSecondVariant(built.fallbackDeploy, 'session', {
+              storedContractByHash: new StoredContractByHash(
+                ContractHash.newContract(OTHER_CONTRACT),
+                versioned.entryPoint,
+                versioned.args,
+              ),
+            }),
+          ),
+        'hash',
+      );
+    });
+
+    it('an auction session that also carries module bytes', () => {
+      const built = auction();
+      const { args } = built.fallbackDeploy!.session.storedContractByHash!;
+
+      expectMismatch(
+        () =>
+          assertFallbackEquivalent(
+            built.transaction,
+            withSecondVariant(built.fallbackDeploy!, 'session', {
+              moduleBytes: new ModuleBytes(WASM, args),
+            }),
+          ),
+        'hash',
+      );
+    });
+
+    it('standard payment that also calls a stored contract', () => {
+      const built = cep18();
+
+      expectMismatch(
+        () =>
+          assertFallbackEquivalent(
+            built.transaction,
+            withSecondVariant(built.fallbackDeploy, 'payment', {
+              storedContractByHash: new StoredContractByHash(
+                ContractHash.newContract(OTHER_CONTRACT),
+                'pay',
+                built.fallbackDeploy.payment.getArgs(),
+              ),
+            }),
+          ),
+        'hash',
+      );
+    });
+  });
+
+  describe('refuses a fallback whose bytes say something else', () => {
     it('a module-bytes session carrying the transfer args', () => {
       const built = cspr();
       expectMismatch(
@@ -449,46 +519,6 @@ describe('assertFallbackEquivalent', () => {
             withBody(built.fallbackDeploy, {
               session: item({
                 moduleBytes: new ModuleBytes(WASM, built.fallbackDeploy.session.transfer!.args),
-              }),
-            }),
-          ),
-        'target',
-      );
-    });
-
-    it('a CEP-18 session that also calls another contract by hash', () => {
-      const built = cep18();
-      const versioned = built.fallbackDeploy.session.storedVersionedContractByHash!;
-      expectMismatch(
-        () =>
-          assertFallbackEquivalent(
-            built.transaction,
-            withBody(built.fallbackDeploy, {
-              session: item({
-                storedVersionedContractByHash: versioned,
-                storedContractByHash: new StoredContractByHash(
-                  ContractHash.newContract(OTHER_CONTRACT),
-                  versioned.entryPoint,
-                  versioned.args,
-                ),
-              }),
-            }),
-          ),
-        'target',
-      );
-    });
-
-    it('an auction session that also carries module bytes', () => {
-      const built = auction();
-      const stored = built.fallbackDeploy.session.storedContractByHash!;
-      expectMismatch(
-        () =>
-          assertFallbackEquivalent(
-            built.transaction,
-            withBody(built.fallbackDeploy, {
-              session: item({
-                storedContractByHash: stored,
-                moduleBytes: new ModuleBytes(WASM, stored.args),
               }),
             }),
           ),
@@ -526,28 +556,6 @@ describe('assertFallbackEquivalent', () => {
             withBody(built.fallbackDeploy, {
               payment: item({
                 moduleBytes: new ModuleBytes(WASM, built.fallbackDeploy.payment.getArgs()),
-              }),
-            }),
-          ),
-        'payment',
-      );
-    });
-
-    it('standard payment that also calls a stored contract', () => {
-      const built = cep18();
-      const { moduleBytes } = built.fallbackDeploy.payment;
-      expectMismatch(
-        () =>
-          assertFallbackEquivalent(
-            built.transaction,
-            withBody(built.fallbackDeploy, {
-              payment: item({
-                moduleBytes,
-                storedContractByHash: new StoredContractByHash(
-                  ContractHash.newContract(OTHER_CONTRACT),
-                  'pay',
-                  moduleBytes!.args,
-                ),
               }),
             }),
           ),
