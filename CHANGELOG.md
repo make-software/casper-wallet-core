@@ -13,8 +13,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `errors:caller-entry-point`, `errors:unverified-entry-point`.
 - Render the new signing-card fields, or that data is shown nowhere: auction `args` and
   `reservations`; unknown-contract `burn` and `namedKey`; WASM proxy `proxyArgs` and
-  `formattedAttachedValue`; NFT `args`, `ownerKey` and `ownerAccountInfo`; a warning for any
-  `accountAuthority` entry.
+  `formattedAttachedValue`; NFT `args`, `ownerKey` and `ownerAccountInfo`; associated-keys
+  `keysUpdate`, `entryPoint` and `args`; a warning for any `accountAuthority` entry.
 - Render the fee from `payment.kind`. A known fee is now the maximum fee
   (`gasLimit × gasPriceMultiplier`), not the gas limit; otherwise `formattedPaymentAmount` is
   `'N/A'`.
