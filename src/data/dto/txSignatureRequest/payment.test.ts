@@ -123,17 +123,6 @@ describe('getTxSignatureRequestPayment — TransactionV1', () => {
     });
   });
 
-  it.each([
-    ['Fixed', fixed(1, 0).fixed],
-    ['Prepaid', prepaid('ab'.repeat(32)).prepaid],
-  ] as const)('shows a pricing mode with PaymentLimited and %s set as unknown', (variant, mode) => {
-    const pricingMode = limited(500_000_000_000_000, 1, true);
-    if (variant === 'Fixed') pricingMode.fixed = mode as FixedMode;
-    else pricingMode.prepaid = mode as PrepaidMode;
-
-    expect(paymentOf(v1With(pricingMode), '0.05')).toEqual(UNREADABLE);
-  });
-
   it.each([0, 0.5, Number.NaN])('shows a gas price tolerance of %s as unknown', tolerance => {
     const tx = v1With(limited(2_500_000_000, 1, true));
     tx.pricingMode.paymentLimited!.gasPriceTolerance = tolerance;
@@ -298,16 +287,6 @@ describe('getTxSignatureRequestPayment — native transfer', () => {
       kind: 'unknown',
       reason: 'customPayment',
     });
-  });
-
-  it('shows a Deploy whose session sets both wasm and a Transfer as unknown', () => {
-    const session = ExecutableDeployItem.newModuleBytes(SESSION_WASM, Args.fromMap({}));
-    session.transfer = TransferDeployItem.newTransfer('2500000000', SENDER, undefined, 1);
-    const deploy = deployWith(ExecutableDeployItem.standardPayment('1000000000000'), 1, session);
-
-    expect(paymentOf(Transaction.fromJSON(Deploy.toJSON(deploy.getDeploy()!)), '0')).toEqual(
-      UNREADABLE,
-    );
   });
 
   const nativeTransferOn = (chainName: string) =>

@@ -1,13 +1,4 @@
-import {
-  Args,
-  CLTypeByteArray,
-  CLValue,
-  Deploy,
-  ExecutableDeployItem,
-  Transaction,
-  TransactionInvocationTarget,
-  TypeID,
-} from 'casper-js-sdk';
+import { Args, CLTypeByteArray, CLValue, Transaction, TypeID } from 'casper-js-sdk';
 import { Maybe } from '../../../typings';
 import {
   getBlockExplorerContractPackageUrl,
@@ -283,44 +274,4 @@ function findAccountLinksOnArgs(argsMap: Record<string, ITxSignatureRequestArg>)
     accountKey: hash,
     keyType: isPublicKeyHash(hash) ? 'publicKey' : 'accountHash',
   }));
-}
-
-/**
- * Whether a Deploy's session and payment and a stored target's invocation id each set exactly one
- * variant and the pricing mode sets at most one. The SDK reads a multi-variant item's JSON
- * differently from the bytes it hashes, so such a transaction cannot be shown.
- */
-export function isUnambiguousTransaction(tx: Transaction): boolean {
-  const { paymentLimited, fixed, prepaid } = tx.pricingMode;
-  const deploy = tx.getDeploy();
-  const storedId = tx.target.stored?.id;
-
-  return (
-    [paymentLimited, fixed, prepaid].filter(Boolean).length <= 1 &&
-    (!storedId || isUnambiguousInvocationTarget(storedId)) &&
-    (!deploy || isUnambiguousDeploy(deploy))
-  );
-}
-
-function isUnambiguousInvocationTarget(id: TransactionInvocationTarget): boolean {
-  const variants = [id.byHash, id.byName, id.byPackageHash, id.byPackageName];
-
-  return variants.filter(variant => variant !== undefined && variant !== null).length === 1;
-}
-
-function isUnambiguousDeploy(deploy: Deploy): boolean {
-  return hasOneVariant(deploy.session) && hasOneVariant(deploy.payment);
-}
-
-function hasOneVariant(item: ExecutableDeployItem): boolean {
-  const variants = [
-    item.moduleBytes,
-    item.storedContractByHash,
-    item.storedContractByName,
-    item.storedVersionedContractByHash,
-    item.storedVersionedContractByName,
-    item.transfer,
-  ];
-
-  return variants.filter(Boolean).length === 1;
 }

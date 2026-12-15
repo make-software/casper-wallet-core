@@ -40,7 +40,6 @@ import {
   checkIsWasmProxyTx,
   getAccountHashesFromTxSignatureRequest,
   getWasmProxyContractPackageHash,
-  isUnambiguousTransaction,
   TxSignatureRequestDto,
 } from '../../dto';
 import { blake2b } from '@noble/hashes/blake2';
@@ -71,10 +70,6 @@ export class TxSignatureRequestRepository implements ITxSignatureRequestReposito
   }: IPrepareSignatureRequestParams): Promise<ITxSignatureRequest> {
     try {
       const tx = parseTransactionJson(transactionJson);
-
-      if (!isUnambiguousTransaction(tx)) {
-        throw new InvalidTransactionJsonError(undefined, 'ambiguousVariant');
-      }
 
       const network = getCasperNetworkByChainName(tx.chainName as CasperNetworkName);
 
@@ -377,6 +372,6 @@ function parseTransactionJson(transactionJson: IPrepareSignatureRequestParams['t
   try {
     return Transaction.fromJSON(transactionJson);
   } catch {
-    throw new InvalidTransactionJsonError(undefined, 'malformed');
+    throw new InvalidTransactionJsonError();
   }
 }

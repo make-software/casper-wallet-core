@@ -9,7 +9,6 @@ import {
 } from '../../../domain';
 import { formatTokenBalance, getDecimalTokenBalance } from '../../../utils';
 import { getCsprFiatAmount } from '../common';
-import { isUnambiguousTransaction } from './common';
 
 const UNREADABLE: ITxSignatureRequestPayment = { kind: 'unknown', reason: 'unreadableAmount' };
 
@@ -23,10 +22,6 @@ export function getTxSignatureRequestPayment(
   tx: Transaction,
   csprFiatRate: string,
 ): ITxSignatureRequestPayment {
-  if (!isUnambiguousTransaction(tx)) {
-    return UNREADABLE;
-  }
-
   const { paymentLimited, fixed, prepaid } = tx.pricingMode;
 
   if (fixed) {
