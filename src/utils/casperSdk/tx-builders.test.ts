@@ -306,7 +306,7 @@ describe('buildAuctionManagerTransactions', () => {
       const txArgNames = txJson.payload.fields.args.Named.map(([name]: [string]) => name);
       expect(txArgNames).not.toContain('new_validator');
 
-      const fallbackJson = Deploy.toJSON(fallbackDeploy) as any;
+      const fallbackJson = Deploy.toJSON(fallbackDeploy!) as any;
       expect(fallbackJson.session.StoredContractByHash.entry_point).toBe(fallbackEntryPoint);
     },
   );
@@ -323,7 +323,7 @@ describe('buildAuctionManagerTransactions', () => {
     const txArgNames = txJson.payload.fields.args.Named.map(([name]: [string]) => name);
     expect(txArgNames).toContain('new_validator');
 
-    const fallbackJson = Deploy.toJSON(fallbackDeploy) as any;
+    const fallbackJson = Deploy.toJSON(fallbackDeploy!) as any;
     expect(fallbackJson.session.StoredContractByHash.entry_point).toBe('redelegate');
     const fallbackArgNames = fallbackJson.session.StoredContractByHash.args.map(
       ([name]: [string]) => name,
@@ -354,6 +354,25 @@ describe('buildAuctionManagerTransactions', () => {
     );
   });
 
+  it('devnet on 2.x: builds the TransactionV1 without a fallback Deploy', () => {
+    const { transaction, fallbackDeploy } = buildAuctionManagerTransactions(
+      { ...params, network: 'devnet', entryPoint: 'DELEGATE' },
+      '2.0.0',
+    );
+
+    expect(transaction.getTransactionV1()?.payload.chainName).toBe('dev-net');
+    expect(fallbackDeploy).toBeUndefined();
+  });
+
+  it('devnet on 1.x: throws, a Deploy needing an auction contract hash', () => {
+    expect(() =>
+      buildAuctionManagerTransactions(
+        { ...params, network: 'devnet', entryPoint: 'DELEGATE' },
+        '1.5.8',
+      ),
+    ).toThrow();
+  });
+
   it('gasPrice defaults to 1 when omitted', () => {
     const { transaction, fallbackDeploy } = buildAuctionManagerTransactions(
       { ...params, entryPoint: 'DELEGATE' },
@@ -361,7 +380,7 @@ describe('buildAuctionManagerTransactions', () => {
     );
     const txJson = transaction.toJSON() as unknown as Record<string, any>;
     expect(txJson.payload.pricing_mode.PaymentLimited.gas_price_tolerance).toBe(1);
-    expect((Deploy.toJSON(fallbackDeploy) as any).header.gas_price).toBe(1);
+    expect((Deploy.toJSON(fallbackDeploy!) as any).header.gas_price).toBe(1);
   });
 });
 
@@ -642,7 +661,7 @@ describe('one parameter set', () => {
       const { transaction, fallbackDeploy } = build({ gasPrice: 3 }, api);
 
       expect(transaction.pricingMode.paymentLimited?.gasPriceTolerance).toBe(3);
-      expect(fallbackDeploy.header.gasPrice).toBe(3);
+      expect(fallbackDeploy!.header.gasPrice).toBe(3);
     });
 
     it('gives both forms one timestamp when none is passed', () => {
@@ -666,7 +685,7 @@ describe('one parameter set', () => {
       try {
         const { transaction, fallbackDeploy } = build({ timestamp: undefined }, '2.0.0');
 
-        expect(transaction.timestamp).toEqual(Transaction.fromDeploy(fallbackDeploy).timestamp);
+        expect(transaction.timestamp).toEqual(Transaction.fromDeploy(fallbackDeploy!).timestamp);
       } finally {
         global.Date = RealDate;
       }
@@ -684,7 +703,7 @@ describe('one parameter set', () => {
 
         expect(transaction.args.getByName('new_validator')).toBeUndefined();
         expect(
-          Transaction.fromDeploy(fallbackDeploy).args.getByName('new_validator'),
+          Transaction.fromDeploy(fallbackDeploy!).args.getByName('new_validator'),
         ).toBeUndefined();
       },
     );
@@ -696,7 +715,7 @@ describe('one parameter set', () => {
       );
 
       expect(transaction.args.getByName('new_validator')).toBeDefined();
-      expect(Transaction.fromDeploy(fallbackDeploy).args.getByName('new_validator')).toBeDefined();
+      expect(Transaction.fromDeploy(fallbackDeploy!).args.getByName('new_validator')).toBeDefined();
     });
 
     it('refuses a redelegate without a new validator', () => {

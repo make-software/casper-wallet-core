@@ -1,4 +1,5 @@
 import {
+  AuctionManagerContractHashMap,
   AuctionManagerEntryPoint,
   Deploy,
   makeAuctionManagerDeploy,
@@ -39,7 +40,15 @@ export const AuctionManagerEntryPointMap: Record<
 
 export interface IBuiltCasperTransaction {
   transaction: Transaction;
-  /** Legacy Deploy for signers that cannot sign TransactionV1 (old Ledger apps). */
+  /**
+   * Legacy Deploy for signers that cannot sign TransactionV1 (old Ledger apps). Absent for an
+   * auction call on a chain whose auction contract hash the SDK does not know (devnet).
+   */
+  fallbackDeploy?: Deploy;
+}
+
+/** A built transfer: every transfer has a fallback Deploy. */
+export interface IBuiltCasperTransfer extends IBuiltCasperTransaction {
   fallbackDeploy: Deploy;
 }
 
@@ -65,7 +74,7 @@ export const buildCsprTransferTransactions = (
     gasPrice = 1,
   }: IBuildCsprTransferParams,
   casperNetworkApiVersion: string,
-): IBuiltCasperTransaction => {
+): IBuiltCasperTransfer => {
   const chainName = getCasperSdkChainName(network);
   const transferId = parseTransferId(memo);
   const resolvedTimestamp = timestamp ?? new Date().toISOString();
@@ -126,7 +135,7 @@ export const buildCep18TransferTransactions = (
     protocolVersionMajor,
   }: IBuildCep18TransferParams,
   casperNetworkApiVersion: string,
-): IBuiltCasperTransaction => {
+): IBuiltCasperTransfer => {
   const chainName = getCasperSdkChainName(network);
   const resolvedTimestamp = timestamp ?? new Date().toISOString();
   const deployParams = {
@@ -185,7 +194,7 @@ export const buildNftTransferTransactions = (
     protocolVersionMajor,
   }: IBuildNftTransferParams,
   casperNetworkApiVersion: string,
-): IBuiltCasperTransaction => {
+): IBuiltCasperTransfer => {
   const chainName = getCasperSdkChainName(network);
   const resolvedTimestamp = timestamp ?? new Date().toISOString();
   const deployParams = {
@@ -264,7 +273,9 @@ export const buildAuctionManagerTransactions = (
   };
 
   // required for old Ledger apps
-  const fallbackDeploy = makeAuctionManagerDeploy(auctionParams);
+  const fallbackDeploy = AuctionManagerContractHashMap[chainName as CasperNetworkName]
+    ? makeAuctionManagerDeploy(auctionParams)
+    : undefined;
   const transaction = casperNetworkApiVersion.startsWith('2.')
     ? makeAuctionManagerTransaction({ ...auctionParams, casperNetworkApiVersion })
     : Transaction.fromDeploy(makeAuctionManagerDeploy(auctionParams));
