@@ -1,5 +1,5 @@
 import fc from 'fast-check';
-import { PublicKey } from 'casper-js-sdk';
+import { KeyAlgorithm, PrivateKey, PublicKey } from 'casper-js-sdk';
 
 import { getAccountHashFromPublicKey } from './accountHash';
 
@@ -11,10 +11,18 @@ import { getAccountHashFromPublicKey } from './accountHash';
  */
 const sdkAccountHash = (publicKey: string) => PublicKey.fromHex(publicKey).accountHash().toHex();
 
-const hex = (byteLength: number) =>
+/** Public keys the SDK accepts: derived from a random private key, so always a curve point. */
+const validPublicKey = (algorithm: KeyAlgorithm) =>
   fc
-    .uint8Array({ minLength: byteLength, maxLength: byteLength })
-    .map(bytes => Array.from(bytes, b => b.toString(16).padStart(2, '0')).join(''));
+    .uint8Array({ minLength: 32, maxLength: 32 })
+    .map(seed => {
+      try {
+        return PrivateKey.fromHex(Buffer.from(seed).toString('hex'), algorithm).publicKey.toHex();
+      } catch {
+        return null;
+      }
+    })
+    .filter((key): key is string => key !== null);
 
 const ED25519_KEY = '0106956df3aba7115e28271d053205ec7f33cab259f8e2da2f38150f0ece65a2a8';
 const SECP256K1_KEY = '0202e99759649fa63a72c685b72e696b30c90f1deabb02d0d9b1de45eb371a73e5bb';
@@ -29,19 +37,12 @@ describe('getAccountHashFromPublicKey', () => {
       expect(getAccountHashFromPublicKey(SECP256K1_KEY)).toBe(sdkAccountHash(SECP256K1_KEY));
     });
 
-    it('matches the SDK for arbitrary ED25519 keys', () => {
+    it.each([
+      ['ED25519', KeyAlgorithm.ED25519],
+      ['SECP256K1', KeyAlgorithm.SECP256K1],
+    ])('matches the SDK for arbitrary %s keys', (_name, algorithm) => {
       fc.assert(
-        fc.property(hex(32), keyHex => {
-          const publicKey = `01${keyHex}`;
-          expect(getAccountHashFromPublicKey(publicKey)).toBe(sdkAccountHash(publicKey));
-        }),
-      );
-    });
-
-    it('matches the SDK for arbitrary SECP256K1 keys', () => {
-      fc.assert(
-        fc.property(hex(33), keyHex => {
-          const publicKey = `02${keyHex}`;
+        fc.property(validPublicKey(algorithm), publicKey => {
           expect(getAccountHashFromPublicKey(publicKey)).toBe(sdkAccountHash(publicKey));
         }),
       );
@@ -60,18 +61,11 @@ describe('getAccountHashFromPublicKey', () => {
       expect(getAccountHashFromPublicKey(ED25519_KEY)).toMatch(/^[0-9a-f]{64}$/);
     });
 
-    /**
-     * `PublicKey.fromHex` validates the hex shape only — it builds the key through
-     * `PublicKey.fromBuffer`, which calls the ED25519/SECP256K1 constructors directly and never
-     * the `fromBytes` factories that do curve-point checks. A key that is not a point on the
-     * curve therefore hashes fine in the SDK, and must hash fine here too: diverging would mean
-     * this helper and the SDK disagree on an account hash, which is exactly the failure mode
-     * (funds to the wrong address) the parity requirement exists to prevent.
-     */
-    it('hashes structurally valid but non-curve-point keys exactly like the SDK', () => {
+    it('hashes a key that is not a curve point, which the SDK refuses', () => {
       const notOnCurve = `02${'00'.repeat(33)}`;
 
-      expect(getAccountHashFromPublicKey(notOnCurve)).toBe(sdkAccountHash(notOnCurve));
+      expect(() => sdkAccountHash(notOnCurve)).toThrow();
+      expect(getAccountHashFromPublicKey(notOnCurve)).toMatch(/^[0-9a-f]{64}$/);
     });
   });
 

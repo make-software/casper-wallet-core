@@ -125,7 +125,7 @@ export class EIP712Repository implements IEIP712Repository {
     } catch (e) {
       // Mirror TxSignatureRequestRepository: fall back to the warm LRU cache instead of losing
       // every account (including the signing account) on a transient API blip.
-      accountInfoMap = this._accountInfoRepository.accountsInfoMapCache;
+      accountInfoMap = this._accountInfoRepository.getAccountsInfoMapCache(network);
       accounts = 'failed';
       this._logger.reportError(e, 'EIP712Repository.prepareSignatureRequest: getAccountsInfo');
     }

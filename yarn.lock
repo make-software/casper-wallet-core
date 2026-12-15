@@ -1819,7 +1819,7 @@ __metadata:
     "@zondax/ledger-casper": "npm:^2.7.1"
     apisauce: "npm:^3.2.2"
     big.js: "npm:^7.0.1"
-    casper-js-sdk: "npm:5.3.1"
+    casper-js-sdk: "npm:5.4.0"
     date-fns: "npm:^4.4.0"
     decimal.js: "npm:^10.6.0"
     deepmerge: "npm:^4.3.1"
@@ -2372,9 +2372,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"casper-js-sdk@npm:5.3.1":
-  version: 5.3.1
-  resolution: "casper-js-sdk@npm:5.3.1"
+"casper-js-sdk@npm:5.4.0":
+  version: 5.4.0
+  resolution: "casper-js-sdk@npm:5.4.0"
   dependencies:
     "@ethersproject/bignumber": "npm:^5.8.0"
     "@ethersproject/bytes": "npm:^5.8.0"
@@ -2388,10 +2388,9 @@ __metadata:
     "@peculiar/asn1-x509": "npm:^2.8.0"
     axios: "npm:^1.20.0"
     eventsource: "npm:^3.0.7"
-    humanize-duration: "npm:^3.34.0"
     ts-results: "npm:@casperlabs/ts-results@^3.3.5"
     typedjson: "npm:^1.8.0"
-  checksum: 10c0/40b977ba148fc9b605909524304dc7cfa0a071165fb4181ca684413ffa3864d52b8112f5ab2ee05acd77df728866f909e6b1ac8569908cba965baf6397c9d7d6
+  checksum: 10c0/36e3c2607d998c1b9442a6755c1423dacb1ac3a10726adeedb0d58af6cd2f650e3ad675e7e946221d7527b88aeb00130c775cd7dfaa87a9d998e2821ef7fada9
   languageName: node
   linkType: hard
 
@@ -3795,13 +3794,6 @@ __metadata:
   version: 2.1.0
   resolution: "human-signals@npm:2.1.0"
   checksum: 10c0/695edb3edfcfe9c8b52a76926cd31b36978782062c0ed9b1192b36bebc75c4c87c82e178dfcb0ed0fc27ca59d434198aac0bd0be18f5781ded775604db22304a
-  languageName: node
-  linkType: hard
-
-"humanize-duration@npm:^3.34.0":
-  version: 3.34.0
-  resolution: "humanize-duration@npm:3.34.0"
-  checksum: 10c0/58f6399835a23d8ff303bf9de0a09ed8db1e42eb028f3eb04e0682f1f711d810f9a8b04668721dbcdd14d776b0d3ffb9dc136e3cb0e377e5a58bc4483ac4ea19
   languageName: node
   linkType: hard
 

@@ -12,6 +12,7 @@ import {
   TEST_PUBLIC_KEY,
 } from '../../../__test-utils__/render-hook';
 import type { IDexToken } from '../../../domain/swap';
+import { getDecimalTokenBalance } from '../../../utils/common';
 import type { ICsprBalance, ITokenWithFiatBalance } from '../../../domain/tokens';
 
 const makeDexToken = (packageHash: string): IDexToken =>
@@ -21,7 +22,9 @@ const makeHeldToken = (
   contractPackageHash: string,
   balance: string,
   decimals = 9,
-): ITokenWithFiatBalance => ({ contractPackageHash, balance, decimals }) as ITokenWithFiatBalance;
+  decimalBalance = getDecimalTokenBalance(balance, decimals),
+): ITokenWithFiatBalance =>
+  ({ contractPackageHash, balance, decimals, decimalBalance }) as ITokenWithFiatBalance;
 
 const makeCsprBalance = (over: Partial<ICsprBalance> = {}): ICsprBalance =>
   ({
@@ -93,6 +96,29 @@ describe('useTokenBalances', () => {
     expect(result.current.getFormattedBalance('cph-1')).toBe('1.5');
     expect(result.current.getRawBalance('cph-2')).toBe('0');
   });
+
+  it.each([19, 2.5, -1])(
+    'formats a token with untrusted decimals %s as the token list does',
+    async decimals => {
+      const held = makeHeldToken('cph-1', '123456', decimals, '123456');
+      const deps = {
+        network: 'mainnet' as const,
+        activePublicKey: TEST_PUBLIC_KEY,
+        tokensRepository: stubTokensRepository({
+          getCsprBalance: jest.fn().mockResolvedValue(makeCsprBalance()),
+          getTokens: jest.fn().mockResolvedValue([held]),
+        }),
+        swapRepository: stubSwapRepository({
+          getDexTokens: jest.fn().mockResolvedValue([makeDexToken('cph-1')]),
+        }),
+      };
+
+      const { result } = renderHookWithQueryClient(() => useTokenBalances(deps));
+
+      await waitFor(() => expect(result.current.getRawBalance('cph-1')).toBe('123456'));
+      expect(result.current.getFormattedBalance('cph-1')).toBe('123456');
+    },
+  );
 
   // The parameter exists for deep links to tokens the trade API does not list; without it the
   // balance reads '0', isAmountExceedsBalance is true for any amount, and the swap never enables.

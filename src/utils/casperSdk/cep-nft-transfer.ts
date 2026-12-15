@@ -32,6 +32,12 @@ export const NftStandardToSdkStandardMap: Record<NftStandard, NFTTokenStandard> 
   CEP95: NFTTokenStandard.CEP95,
 };
 
+/** The entry point an NFT transfer calls for a standard: `transfer_from` for CEP-95, else `transfer`. */
+export const getNftTransferEntryPoint = (
+  standard: NFTTokenStandard,
+): 'transfer' | 'transfer_from' =>
+  standard === NFTTokenStandard.CEP95 ? 'transfer_from' : 'transfer';
+
 export interface IMakeNftTransferDeployParams {
   nftStandard: NFTTokenStandard;
   contractPackageHash: string;
@@ -44,6 +50,10 @@ export interface IMakeNftTransferDeployParams {
   tokenHash?: string;
   timestamp?: string;
   gasPrice?: number;
+  /** Package version to call; omitted, the node runs the package's latest enabled one. */
+  contractVersion?: number;
+  /** Protocol major of `contractVersion`. Only a TransactionV1 can carry it. */
+  protocolVersionMajor?: number;
 }
 
 /**
@@ -61,6 +71,7 @@ export interface IMakeNftTransferDeployParams {
  * @param params.tokenId - The ID of the token to transfer. Optional and used if the standard requires it.
  * @param params.tokenHash - The hash of the token to transfer. Optional and used if the standard requires it.
  * @param params.timestamp - (Optional) The timestamp in ISO 8601 format
+ * @param params.contractVersion - (Optional) The package version to pin.
  *
  * @returns A deploy object representing the NFT transfer operation.
  *
@@ -92,6 +103,7 @@ export const makeNftTransferDeploy = ({
   tokenHash,
   timestamp,
   gasPrice = 1,
+  contractVersion,
 }: IMakeNftTransferDeployParams): Deploy => {
   const senderPublicKey = PublicKey.newPublicKey(senderPublicKeyHex);
 
@@ -107,8 +119,9 @@ export const makeNftTransferDeploy = ({
 
   session.storedVersionedContractByHash = new StoredVersionedContractByHash(
     ContractHash.newContract(contractPackageHash),
-    'transfer',
+    getNftTransferEntryPoint(nftStandard),
     args,
+    contractVersion,
   );
 
   const payment = ExecutableDeployItem.standardPayment(paymentAmount);
@@ -143,11 +156,13 @@ export const makeNftTransferTransaction = ({
   timestamp,
   casperNetworkApiVersion,
   gasPrice = 1,
+  contractVersion,
+  protocolVersionMajor,
 }: IMakeNftTransferTransactionParams): Transaction => {
   if (casperNetworkApiVersion.startsWith('2.')) {
     let txBuilder = new ContractCallBuilder()
-      .byPackageHash(contractPackageHash)
-      .entryPoint(nftStandard === NFTTokenStandard.CEP95 ? 'transfer_from' : 'transfer')
+      .byPackageHash(contractPackageHash, contractVersion, protocolVersionMajor)
+      .entryPoint(getNftTransferEntryPoint(nftStandard))
       .from(PublicKey.fromHex(senderPublicKeyHex))
       .chainName(chainName)
       .ttl(ttl)
@@ -180,6 +195,8 @@ export const makeNftTransferTransaction = ({
         tokenId,
         tokenHash,
         timestamp,
+        gasPrice,
+        contractVersion,
       }),
     );
   }

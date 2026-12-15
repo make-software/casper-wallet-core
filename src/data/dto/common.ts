@@ -1,5 +1,6 @@
 import {
   formatFiatBalance,
+  formatTokenBalance,
   getAccountHashFromPublicKey,
   getContractNftUrl,
   getDecimalTokenBalance,
@@ -8,14 +9,60 @@ import {
 import Decimal from 'decimal.js';
 import {
   AccountKeyType,
+  Cep18DecimalsReason,
   CEP_18_ACTION_ENTRY_POINTS,
   CSPR_COIN,
   IAccountInfo,
   NFT_ACTION_ENTRY_POINTS,
+  NftStandard,
   SupportedMarketDataProviders,
 } from '../../domain';
 import { Maybe } from '../../typings';
 import type { ITokenMarketData } from '../repositories';
+import { MAX_CEP18_DECIMALS } from '../../utils/cep18Decimals';
+
+export {
+  getCep18ScalingDecimals,
+  getTrustedCep18Decimals,
+  MAX_CEP18_DECIMALS,
+} from '../../utils/cep18Decimals';
+
+/** Why `onChainDecimals` refuse an amount scaled with `apiDecimals`; `null` when they agree and lie in [0, MAX_CEP18_DECIMALS]. */
+export function getCep18DecimalsRefusal(
+  apiDecimals: number,
+  onChainDecimals: Maybe<number>,
+): Cep18DecimalsReason | null {
+  if (
+    onChainDecimals == null ||
+    !Number.isInteger(onChainDecimals) ||
+    onChainDecimals < 0 ||
+    onChainDecimals > MAX_CEP18_DECIMALS
+  ) {
+    return 'unverifiedDecimals';
+  }
+
+  return onChainDecimals === apiDecimals ? null : 'decimalsMismatch';
+}
+
+/** Amount fields of a signing-request action whose call carries no readable amount. */
+export const UNKNOWN_AMOUNT = {
+  amount: 'N/A',
+  decimalAmount: 'N/A',
+  formattedDecimalAmount: 'N/A',
+  fiatAmount: '',
+  isAmountUnknown: true,
+} as const;
+
+/** Amount fields of an action carrying a readable CSPR `amount` (motes). */
+export function knownCsprAmount(amount: string, csprFiatRate?: string | number) {
+  return {
+    amount,
+    decimalAmount: getDecimalTokenBalance(amount, CSPR_COIN.decimals),
+    formattedDecimalAmount: formatTokenBalance(amount, CSPR_COIN.decimals),
+    fiatAmount: getCsprFiatAmount(amount, csprFiatRate),
+    isAmountUnknown: false,
+  };
+}
 
 export function getCsprFiatAmount(amount: string | number, rate?: string | number) {
   const isZeroRate = Number(rate ?? 0) === 0;
@@ -39,10 +86,10 @@ export const getAccountInfoFromMap = (
   accountsInfoMap: Record<string, IAccountInfo>,
   hash: Maybe<string>,
   keyType?: Maybe<AccountKeyType>,
-) => {
+): Maybe<IAccountInfo> => {
   const h = getHashByType(hash, keyType);
 
-  return h ? accountsInfoMap[h] : null;
+  return (h && accountsInfoMap[h]) || null;
 };
 
 export enum ContractTypeId {
@@ -126,6 +173,31 @@ export function isNftAction(entryPointName: string, contractTypeId?: Maybe<numbe
       contractTypeId === ContractTypeId.CustomCEP78Nft ||
       contractTypeId === ContractTypeId.CustomCEP47Nft) &&
     NFT_ACTION_ENTRY_POINTS.includes(entryPointName.toLowerCase())
+  );
+}
+
+const NFT_STANDARD_BY_CONTRACT_TYPE: Partial<Record<number, NftStandard>> = {
+  [ContractTypeId.CEP47Nft]: 'CEP47',
+  [ContractTypeId.CustomCEP47Nft]: 'CEP47',
+  [ContractTypeId.CEP78Nft]: 'CEP78',
+  [ContractTypeId.CustomCEP78Nft]: 'CEP78',
+  [ContractTypeId.CEP95NFT]: 'CEP95',
+};
+
+/** NFT standard of a contract type id, or null when the type is not an NFT contract. */
+export function getNftStandard(contractTypeId?: Maybe<number>): Maybe<NftStandard> {
+  return contractTypeId == null ? null : (NFT_STANDARD_BY_CONTRACT_TYPE[contractTypeId] ?? null);
+}
+
+/** Whether a signing request's call targets an NFT contract with an NFT entry point, CEP-95 included. */
+export function isNftSignatureRequestAction(
+  entryPointName: string,
+  contractTypeId?: Maybe<number>,
+): boolean {
+  const entryPoint = entryPointName.toLowerCase();
+  return (
+    getNftStandard(contractTypeId) !== null &&
+    (NFT_ACTION_ENTRY_POINTS.includes(entryPoint) || entryPoint === 'safe_transfer_from')
   );
 }
 

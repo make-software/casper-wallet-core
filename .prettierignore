@@ -5,3 +5,5 @@ coverage
 docs/plans
 docs/audits
 .claude
+.deepsec
+security-scan

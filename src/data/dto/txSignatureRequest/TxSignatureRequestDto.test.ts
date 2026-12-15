@@ -7,11 +7,44 @@
  * when an external dApp sends a signing request — so we exercise real on-chain shapes
  * without needing a running wallet/playground.
  */
-import { Transaction } from 'casper-js-sdk';
+import {
+  Args,
+  CLTypeUInt256,
+  CLValue,
+  CLTypeUInt8,
+  ContractCallBuilder,
+  ContractHash,
+  Conversions,
+  Deploy,
+  DeployHeader,
+  EntryPointType,
+  ExecutableDeployItem,
+  FixedMode,
+  Hash,
+  Key,
+  KeyAlgorithm,
+  NativeTransferBuilder,
+  PaymentLimitedMode,
+  PrepaidMode,
+  PricingMode,
+  PrivateKey,
+  PublicKey,
+  SessionBuilder,
+  StoredVersionedContractByHash,
+  Transaction,
+  TransactionV1,
+  TransactionV1Payload,
+} from 'casper-js-sdk';
 import * as fs from 'fs';
 import * as path from 'path';
-import { TxSignatureRequestDto, type TxSignatureRequestDtoProps } from './TxSignatureRequestDto';
 import {
+  getTxSignatureRequestAction,
+  TxSignatureRequestDto,
+  type TxSignatureRequestDtoProps,
+} from './TxSignatureRequestDto';
+import { getCsprFiatAmount } from '../common';
+import {
+  formatTokenBalance,
   isTxSignatureRequestAssociatedKeysAction,
   isTxSignatureRequestAuctionAction,
   isTxSignatureRequestCasperMarketAction,
@@ -151,6 +184,9 @@ describe('TxSignatureRequestDto — action mapping per fixture', () => {
       expect(isTxSignatureRequestNftAction(dto.action)).toBe(true);
       if (isTxSignatureRequestNftAction(dto.action)) {
         expect(dto.action.entryPoint).toBe('burn');
+        expect(dto.action.nftTokenIds).toEqual(['101']);
+        expect(dto.action.amountOfNFTs).toBe(1);
+        expect(dto.action.isTokenUnknown).toBe(false);
       }
     });
 
@@ -175,6 +211,28 @@ describe('TxSignatureRequestDto — action mapping per fixture', () => {
         // not the raw public key — the wallet preserves this faithfully.
         expect(dto.action.recipientKey).toMatch(/^[0-9a-f]{64}$/);
         expect(dto.action.recipientKeyType).toBe('accountHash');
+      }
+    });
+
+    it('classifies a CEP18 transfer by its target when the token symbol is CSPR', () => {
+      const contractPackageHash =
+        '7fd113f60890c8ea77daf90880852f544b618c62315bcfd2dd93304c389fa19d';
+      const dto = baseDto('cep18-transfer', {
+        contractPackage: {
+          id: 'cep18-pkg',
+          contractPackageHash,
+          name: 'Fake CSPR',
+          symbol: 'CSPR',
+          decimals: 18,
+          iconUrl: null,
+          latestVersionContractTypeId: 2,
+        },
+      });
+      expect(isTxSignatureRequestCep18Action(dto.action)).toBe(true);
+      if (isTxSignatureRequestCep18Action(dto.action)) {
+        expect(dto.action.type).toBe('CEP18');
+        expect(dto.action.contractPackageHash).toBe(contractPackageHash);
+        expect(dto.action.symbol).toBe('CSPR');
       }
     });
 
@@ -229,8 +287,71 @@ describe('TxSignatureRequestDto — action mapping per fixture', () => {
       expect(isTxSignatureRequestWasmProxyAction(dto.action)).toBe(true);
     });
 
+    it('shows the fixture proxy target args, outer args and attached CSPR separately', () => {
+      const dto = baseDto('wasm-proxy', { isWasmProxyOnApi: true });
+
+      expect(isTxSignatureRequestWasmProxyAction(dto.action)).toBe(true);
+      if (isTxSignatureRequestWasmProxyAction(dto.action)) {
+        expect(Object.keys(dto.action.args)).toEqual(['amount']);
+        expect(Object.keys(dto.action.proxyArgs)).toEqual(['amount']);
+        expect(dto.action.attachedValue).toBe('1000000000');
+        expect(dto.action.attachedValueDecimal).toBe('1');
+        expect(dto.action.formattedAttachedValue).toBe('1');
+        expect(dto.action.attachedValueFiat).toBe(getCsprFiatAmount('1000000000', '0.05'));
+      }
+    });
+
     it('falls back to WASM when isWasmProxyOnApi is false even for proxy-shaped args', () => {
       const dto = baseDto('wasm-proxy', { isWasmProxyOnApi: false });
+      expect(isTxSignatureRequestWasmAction(dto.action)).toBe(true);
+    });
+
+    it('falls back to WASM when the embedded args do not re-serialise to their bytes', () => {
+      const duplicateNames =
+        '02000000' +
+        '06000000616d6f756e74020000000101' +
+        '08' +
+        '06000000616d6f756e74020000000102' +
+        '08';
+      const tx = new SessionBuilder()
+        .wasm(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]))
+        .from(PrivateKey.generate(KeyAlgorithm.ED25519).publicKey)
+        .chainName('casper-test')
+        .payment(15_000_000_000)
+        .runtimeArgs(
+          Args.fromMap({
+            contract_package_hash: CLValue.newCLByteArray(new Uint8Array(32).fill(1)),
+            entry_point: CLValue.newCLString('buy'),
+            args: CLValue.newCLList(
+              CLTypeUInt8,
+              Array.from(Conversions.decodeBase16(duplicateNames), b => CLValue.newCLUint8(b)),
+            ),
+          }),
+        )
+        .build();
+
+      const dto = baseDto('wasm-proxy', { tx, isWasmProxyOnApi: true });
+
+      expect(isTxSignatureRequestWasmAction(dto.action)).toBe(true);
+    });
+
+    it('falls back to WASM when contract_package_hash and package_hash differ', () => {
+      const tx = new SessionBuilder()
+        .wasm(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]))
+        .from(PrivateKey.generate(KeyAlgorithm.ED25519).publicKey)
+        .chainName('casper-test')
+        .payment(15_000_000_000)
+        .runtimeArgs(
+          Args.fromMap({
+            contract_package_hash: CLValue.newCLByteArray(new Uint8Array(32).fill(1)),
+            package_hash: CLValue.newCLByteArray(new Uint8Array(32).fill(2)),
+            entry_point: CLValue.newCLString('buy'),
+          }),
+        )
+        .build();
+
+      const dto = baseDto('wasm-proxy', { tx, isWasmProxyOnApi: true });
+
       expect(isTxSignatureRequestWasmAction(dto.action)).toBe(true);
     });
   });
@@ -275,5 +396,733 @@ describe('TxSignatureRequestDto — action mapping per fixture', () => {
       const dto = baseDto(name);
       expect(dto.rawJson).toContain('"chain_name"');
     });
+  });
+});
+
+describe('getTxSignatureRequestAction — target version', () => {
+  const PACKAGE_HASH = 'ab'.repeat(32);
+  const CONTRACT_HASH = 'cd'.repeat(32);
+  const sender = PrivateKey.generate(KeyAlgorithm.ED25519).publicKey;
+
+  const pkg = (latestVersionContractTypeId: number) => ({
+    id: PACKAGE_HASH,
+    contractPackageHash: PACKAGE_HASH,
+    name: 'Token',
+    symbol: 'TKN',
+    decimals: 2,
+    hasDecimals: true,
+    iconUrl: null,
+    latestVersionContractTypeId,
+  });
+
+  const accountKey = (hash: string) => CLValue.newCLKey(Key.newKey(`account-hash-${hash}`));
+  const defaultArgs = {
+    recipient: accountKey('ee'.repeat(32)),
+    amount: CLValue.newCLUInt256('1000'),
+  };
+
+  const build = (
+    target: (b: ContractCallBuilder) => ContractCallBuilder,
+    entryPoint: string,
+    args: Record<string, CLValue> = defaultArgs,
+  ) =>
+    target(new ContractCallBuilder())
+      .entryPoint(entryPoint)
+      .from(sender)
+      .chainName('casper-test')
+      .payment(2_500_000_000)
+      .runtimeArgs(Args.fromMap(args))
+      .build();
+
+  const actionFor = (tx: Transaction, typeId: number, isLatest?: boolean) =>
+    getTxSignatureRequestAction(
+      tx,
+      '0',
+      'testnet',
+      sender.toHex(),
+      {},
+      pkg(typeId),
+      null,
+      false,
+      isLatest,
+    );
+
+  it('classifies an unpinned package call by the latest version type', () => {
+    const action = actionFor(
+      build(b => b.byPackageHash(PACKAGE_HASH), 'transfer'),
+      2,
+    );
+    expect(action.type).toBe('CEP18');
+  });
+
+  it('shows a call pinned to a package version as an unknown contract call, not CEP18', () => {
+    const action = actionFor(
+      build(b => b.byPackageHash(PACKAGE_HASH, 1), 'transfer'),
+      2,
+    );
+    expect(isTxSignatureRequestUnknownContractAction(action)).toBe(true);
+  });
+
+  it('shows a call pinned to a protocol major version as an unknown contract call, not CEP18', () => {
+    const tx = Transaction.fromJSON(
+      build(b => b.byPackageHash(PACKAGE_HASH, undefined, 1), 'transfer').toJSON(),
+    );
+
+    expect(tx.target.stored?.id?.byPackageHash?.protocolVersionMajor).toBe(1);
+    expect(isTxSignatureRequestUnknownContractAction(actionFor(tx, 2))).toBe(true);
+  });
+
+  it('keeps the CEP18 card for a call pinned to the latest package version', () => {
+    const action = actionFor(
+      build(b => b.byPackageHash(PACKAGE_HASH, 2, 2), 'transfer'),
+      2,
+      true,
+    );
+    expect(action.type).toBe('CEP18');
+  });
+
+  it('shows a call pinned to an older package version as unknown when not latest', () => {
+    const action = actionFor(
+      build(b => b.byPackageHash(PACKAGE_HASH, 2, 2), 'transfer'),
+      2,
+      false,
+    );
+    expect(isTxSignatureRequestUnknownContractAction(action)).toBe(true);
+  });
+
+  it('shows a pinned call as unknown when the latest version was not read', () => {
+    const action = actionFor(
+      build(b => b.byPackageHash(PACKAGE_HASH, 2, 2), 'transfer'),
+      2,
+    );
+    expect(isTxSignatureRequestUnknownContractAction(action)).toBe(true);
+  });
+
+  it('shows a call by contract hash as an unknown contract call, not CEP18', () => {
+    const action = actionFor(
+      build(b => b.byHash(CONTRACT_HASH), 'transfer'),
+      2,
+    );
+    expect(isTxSignatureRequestUnknownContractAction(action)).toBe(true);
+  });
+
+  it('shows a call pinned to a package version as an unknown contract call, not NFT', () => {
+    const action = actionFor(
+      build(b => b.byPackageHash(PACKAGE_HASH, 1), 'burn'),
+      7,
+    );
+    expect(isTxSignatureRequestUnknownContractAction(action)).toBe(true);
+  });
+
+  it('shows a call by contract hash as an unknown contract call, not NFT', () => {
+    const action = actionFor(
+      build(b => b.byHash(CONTRACT_HASH), 'burn'),
+      7,
+    );
+    expect(isTxSignatureRequestUnknownContractAction(action)).toBe(true);
+  });
+
+  const A = 'aa'.repeat(32);
+  const B = 'bb'.repeat(32);
+  const C = 'cc'.repeat(32);
+  const cep95Args = {
+    from: accountKey(B),
+    to: accountKey(A),
+    token_id: CLValue.newCLUInt256('1000000000000000000000'),
+  };
+  const cep78Args = {
+    source_key: accountKey(B),
+    target_key: accountKey(A),
+    token_id: CLValue.newCLUint64(7),
+  };
+  const cep47Args = {
+    recipient: accountKey(A),
+    token_ids: CLValue.newCLList(CLTypeUInt256, [CLValue.newCLUInt256('7')]),
+  };
+
+  it.each<[string, number, Record<string, CLValue>]>([
+    ['transfer_from', 10, cep95Args],
+    ['safe_transfer_from', 10, cep95Args],
+    ['transfer', 7, cep78Args],
+    ['transfer', 5, cep47Args],
+    ['transfer', 8, cep78Args],
+  ])('shows %s on contract type %i as an NFT action', (entryPoint, typeId, args) => {
+    const action = actionFor(
+      build(b => b.byPackageHash(PACKAGE_HASH), entryPoint, args),
+      typeId,
+    );
+    expect(isTxSignatureRequestNftAction(action)).toBe(true);
+  });
+
+  it('reads a CEP-95 request with the CEP-95 table and ignores a decoy recipient', () => {
+    const action = actionFor(
+      build(b => b.byPackageHash(PACKAGE_HASH), 'transfer_from', {
+        ...cep95Args,
+        recipient: accountKey(C),
+      }),
+      10,
+    );
+
+    expect(isTxSignatureRequestNftAction(action)).toBe(true);
+    if (isTxSignatureRequestNftAction(action)) {
+      expect(action.recipientKey).toBe(A);
+      expect(action.ownerKey).toBe(B);
+      expect(action.nftTokenIds).toEqual(['1000000000000000000000']);
+    }
+  });
+
+  it('reads a CEP-78 request with the CEP-78 table and ignores a decoy recipient', () => {
+    const action = actionFor(
+      build(b => b.byPackageHash(PACKAGE_HASH), 'transfer', {
+        ...cep78Args,
+        recipient: accountKey(C),
+      }),
+      7,
+    );
+
+    expect(isTxSignatureRequestNftAction(action)).toBe(true);
+    if (isTxSignatureRequestNftAction(action)) {
+      expect(action.recipientKey).toBe(A);
+      expect(action.nftTokenIds).toEqual(['7']);
+    }
+  });
+
+  it('shows an NFT call with an unknown token as an unknown contract call', () => {
+    const action = actionFor(
+      build(b => b.byPackageHash(PACKAGE_HASH), 'transfer_from', {
+        from: cep95Args.from,
+        to: cep95Args.to,
+      }),
+      10,
+    );
+
+    expect(isTxSignatureRequestUnknownContractAction(action)).toBe(true);
+  });
+
+  it('shows a CEP-95 call pinned to a package version as an unknown contract call', () => {
+    const action = actionFor(
+      build(b => b.byPackageHash(PACKAGE_HASH, 1), 'transfer_from'),
+      10,
+    );
+    expect(isTxSignatureRequestUnknownContractAction(action)).toBe(true);
+  });
+
+  it('shows a CEP-95 call to a non-NFT entry point as an unknown contract call', () => {
+    const action = actionFor(
+      build(b => b.byPackageHash(PACKAGE_HASH), 'balance_of'),
+      10,
+    );
+    expect(isTxSignatureRequestUnknownContractAction(action)).toBe(true);
+  });
+});
+
+describe('getTxSignatureRequestAction — CEP-18 amount type', () => {
+  const PACKAGE_HASH = 'ab'.repeat(32);
+  const sender = PrivateKey.generate(KeyAlgorithm.ED25519).publicKey;
+  const pkg = {
+    id: PACKAGE_HASH,
+    contractPackageHash: PACKAGE_HASH,
+    name: 'Token',
+    symbol: 'TKN',
+    decimals: 9,
+    hasDecimals: true,
+    iconUrl: null,
+    latestVersionContractTypeId: 2,
+  };
+
+  const actionFor = (amount?: CLValue) => {
+    const args: Record<string, CLValue> = {
+      spender: CLValue.newCLKey(Key.newKey(`account-hash-${'ee'.repeat(32)}`)),
+    };
+    if (amount) {
+      args.amount = amount;
+    }
+
+    const tx = new ContractCallBuilder()
+      .byPackageHash(PACKAGE_HASH)
+      .entryPoint('approve')
+      .from(sender)
+      .chainName('casper-test')
+      .payment(2_500_000_000)
+      .runtimeArgs(Args.fromMap(args))
+      .build();
+
+    return getTxSignatureRequestAction(tx, '0', 'testnet', sender.toHex(), {}, pkg, null, false);
+  };
+
+  it('shows a U256 amount as a CEP18 action', () => {
+    const action = actionFor(CLValue.newCLUInt256('1000'));
+
+    expect(isTxSignatureRequestCep18Action(action) && action.amount).toBe('1000');
+  });
+
+  it.each([
+    ['U128', CLValue.newCLUInt128('1000')],
+    ['U512', CLValue.newCLUInt512('1000')],
+  ])('shows a %s amount as a CEP18 action', (_, amount) => {
+    const action = actionFor(amount);
+
+    expect(isTxSignatureRequestCep18Action(action) && action.amount).toBe('1000');
+  });
+
+  it('shows a call whose amount is not an unsigned integer as an unknown contract call', () => {
+    const action = actionFor(CLValue.newCLInt64('-249'));
+
+    expect(isTxSignatureRequestUnknownContractAction(action)).toBe(true);
+  });
+
+  it('shows a call with no amount as a CEP18 action with an unknown amount', () => {
+    const action = actionFor();
+
+    if (!isTxSignatureRequestCep18Action(action)) {
+      throw new Error(`expected CEP18, got ${action.type}`);
+    }
+    expect(action).toMatchObject({
+      amount: 'N/A',
+      decimalAmount: 'N/A',
+      formattedDecimalAmount: 'N/A',
+      fiatAmount: '',
+      isAmountUnknown: true,
+    });
+    expect(action.args).not.toHaveProperty('amount');
+  });
+
+  it('marks a CEP18 amount that is present as known', () => {
+    const action = actionFor(CLValue.newCLUInt256('1000'));
+
+    if (!isTxSignatureRequestCep18Action(action)) {
+      throw new Error(`expected CEP18, got ${action.type}`);
+    }
+    expect(action).toMatchObject({
+      amount: '1000',
+      decimalAmount: '0.000001',
+      formattedDecimalAmount: formatTokenBalance('1000', 9),
+      isAmountUnknown: false,
+    });
+  });
+});
+
+describe('TxSignatureRequestDto — payment', () => {
+  const PAYER = PublicKey.fromHex('01' + '11'.repeat(32));
+
+  const v1With = (pricingMode: PricingMode): Transaction => {
+    const base = new NativeTransferBuilder()
+      .from(PAYER)
+      .target(PAYER)
+      .amount('2500000000')
+      .chainName('casper-test')
+      .payment(1)
+      .build();
+    const payload = TransactionV1Payload.build({
+      initiatorAddr: base.initiatorAddr,
+      args: base.args,
+      ttl: base.ttl,
+      entryPoint: base.entryPoint,
+      pricingMode,
+      timestamp: base.timestamp,
+      transactionTarget: base.target,
+      scheduling: base.scheduling,
+      chainName: 'casper-test',
+    });
+
+    return Transaction.fromTransactionV1(TransactionV1.makeTransactionV1(payload));
+  };
+
+  const fixedPricing = () => {
+    const mode = new FixedMode();
+    mode.gasPriceTolerance = 3;
+    mode.additionalComputationFactor = 0;
+    const pricingMode = new PricingMode();
+    pricingMode.fixed = mode;
+    return pricingMode;
+  };
+
+  const prepaidPricing = () => {
+    const mode = new PrepaidMode();
+    mode.receipt = Hash.fromHex('ab'.repeat(32));
+    const pricingMode = new PricingMode();
+    pricingMode.prepaid = mode;
+    return pricingMode;
+  };
+
+  const NO_AMOUNT = { paymentAmount: 'N/A', formattedPaymentAmount: 'N/A', fiatPaymentAmount: '' };
+
+  it('shows a PaymentLimited amount with its fiat value', () => {
+    const dto = baseDto('cspr-native-transfer');
+
+    expect(dto.payment.kind).toBe('amount');
+    expect(dto).toMatchObject({
+      paymentAmount: '100000000',
+      formattedPaymentAmount: '0.1',
+      fiatPaymentAmount: getCsprFiatAmount('100000000', '0.05'),
+    });
+  });
+
+  it('shows the maximum fee, not the gas limit, when the gas price tolerance is above 1', () => {
+    const tx = new ContractCallBuilder()
+      .byPackageHash('cc'.repeat(32))
+      .entryPoint('approve')
+      .from(PAYER)
+      .chainName('casper-test')
+      .payment(2_500_000_000, 2)
+      .runtimeArgs(Args.fromMap({}))
+      .build();
+
+    expect(baseDto('cspr-native-transfer', { tx })).toMatchObject({
+      paymentAmount: '5000000000',
+      formattedPaymentAmount: '5',
+      fiatPaymentAmount: getCsprFiatAmount('5000000000', '0.05'),
+    });
+  });
+
+  it('shows a legacy Deploy standard payment', () => {
+    const dto = baseDto('legacy-cspr-transfer-deploy');
+
+    expect(dto.payment.kind).toBe('amount');
+    expect(dto).toMatchObject({ paymentAmount: '100000000', formattedPaymentAmount: '0.1' });
+  });
+
+  it.each(['0.05', '0'])('shows Fixed pricing as N/A, never 0 (rate %s)', rate => {
+    const dto = baseDto('cspr-native-transfer', { tx: v1With(fixedPricing()), csprFiatRate: rate });
+
+    expect(dto.payment).toEqual({
+      kind: 'fixed',
+      gasPriceTolerance: 3,
+      additionalComputationFactor: 0,
+    });
+    expect(dto).toMatchObject(NO_AMOUNT);
+  });
+
+  it('shows Prepaid pricing as N/A', () => {
+    const dto = baseDto('cspr-native-transfer', { tx: v1With(prepaidPricing()) });
+
+    expect(dto.payment.kind).toBe('prepaid');
+    expect(dto).toMatchObject(NO_AMOUNT);
+  });
+
+  it('shows a Deploy with custom payment and no amount argument as unknown, never 0', () => {
+    const header = DeployHeader.default();
+    header.account = PAYER;
+    header.chainName = 'casper-test';
+    const wasm = new Uint8Array([0, 97, 115, 109]);
+    const deploy = Deploy.makeDeploy(
+      header,
+      ExecutableDeployItem.newModuleBytes(wasm, Args.fromMap({})),
+      ExecutableDeployItem.newModuleBytes(wasm, Args.fromMap({})),
+    );
+
+    const dto = baseDto('cspr-native-transfer', { tx: Transaction.fromDeploy(deploy) });
+
+    expect(dto.payment).toEqual({ kind: 'unknown', reason: 'customPayment' });
+    expect(dto).toMatchObject(NO_AMOUNT);
+  });
+});
+
+describe('TxSignatureRequestDto — account authority', () => {
+  const PAYER = PublicKey.fromHex('01' + '11'.repeat(32));
+  const PAYMENT_WASM = new Uint8Array([0, 97, 115, 109]);
+
+  const deployWith = (payment: ExecutableDeployItem, session: ExecutableDeployItem) => {
+    const header = DeployHeader.default();
+    header.account = PAYER;
+    header.chainName = 'casper-test';
+    return Transaction.fromDeploy(Deploy.makeDeploy(header, payment, session));
+  };
+
+  const nativeTransferSession = () => {
+    const transfer = Transaction.fromJSON(
+      JSON.parse(fs.readFileSync(FIXTURE_PATHS['legacy-cspr-transfer-deploy'], 'utf8')),
+    ).getDeploy()!.session;
+    return transfer;
+  };
+
+  it.each([
+    [EntryPointType.Caller, ['callerEntryPoint']],
+    [EntryPointType.Session, ['callerEntryPoint']],
+    [EntryPointType.Called, []],
+    [EntryPointType.Factory, []],
+    [EntryPointType.Contract, []],
+  ])('reports a %s entry point of an unknown contract', (type, expected) => {
+    const dto = baseDto('unknown-contract', { targetEntryPointType: type });
+
+    expect(dto.accountAuthority).toEqual(expected);
+  });
+
+  it('reports an unknown contract whose entry point was not read as unverified', () => {
+    expect(baseDto('unknown-contract').accountAuthority).toEqual(['unverifiedEntryPoint']);
+  });
+
+  it('keeps the CEP-18 card and reports its Caller entry point', () => {
+    const dto = baseDto('cep18-transfer', {
+      targetEntryPointType: EntryPointType.Caller,
+      contractPackage: {
+        id: 'cep18-pkg',
+        contractPackageHash: '7fd113f60890c8ea77daf90880852f544b618c62315bcfd2dd93304c389fa19d',
+        name: 'MockUSD',
+        symbol: 'MUSD',
+        decimals: 18,
+        iconUrl: null,
+        latestVersionContractTypeId: 2,
+      },
+    });
+
+    expect(dto.action.type).toBe('CEP18');
+    expect(dto.accountAuthority).toEqual(['callerEntryPoint']);
+  });
+
+  it.each([
+    ['associated-keys-set', 'ASSOCIATED_KEYS'],
+    ['cspr-market-list', 'CSPR_MARKET'],
+    ['legacy-auction-delegate-deploy', 'AUCTION'],
+  ] as const)('reports nothing for the known contract in %s', (fixture, actionType) => {
+    const dto = baseDto(fixture);
+
+    expect(dto.action.type).toBe(actionType);
+    expect(dto.accountAuthority).toEqual([]);
+
+    for (const type of [EntryPointType.Caller, EntryPointType.Session]) {
+      expect(
+        baseDto(fixture, { targetEntryPointType: type, targetIsUpgradable: true }).accountAuthority,
+      ).toEqual([]);
+    }
+  });
+
+  it('reports an upgradable Called target of an unknown contract', () => {
+    expect(
+      baseDto('unknown-contract', {
+        targetEntryPointType: EntryPointType.Called,
+        targetIsUpgradable: true,
+      }).accountAuthority,
+    ).toEqual(['upgradableTarget']);
+  });
+
+  it('reports nothing for a Called target that is not upgradable', () => {
+    expect(
+      baseDto('unknown-contract', { targetEntryPointType: EntryPointType.Called }).accountAuthority,
+    ).toEqual([]);
+  });
+
+  it('reports the Caller entry point of an upgradable target, not the upgradability', () => {
+    expect(
+      baseDto('unknown-contract', {
+        targetEntryPointType: EntryPointType.Caller,
+        targetIsUpgradable: true,
+      }).accountAuthority,
+    ).toEqual(['callerEntryPoint']);
+  });
+
+  it('reports custom payment before an upgradable target', () => {
+    const session = new ExecutableDeployItem();
+    session.storedVersionedContractByHash = new StoredVersionedContractByHash(
+      ContractHash.newContract('aa'.repeat(32)),
+      'transfer',
+      Args.fromMap({}),
+    );
+    const tx = deployWith(
+      ExecutableDeployItem.newModuleBytes(PAYMENT_WASM, Args.fromMap({})),
+      session,
+    );
+
+    expect(
+      baseDto('cspr-native-transfer', {
+        tx,
+        targetEntryPointType: EntryPointType.Called,
+        targetIsUpgradable: true,
+      }).accountAuthority,
+    ).toEqual(['customPayment', 'upgradableTarget']);
+  });
+
+  it('does not report upgradability for a call without a stored target', () => {
+    expect(
+      baseDto('cspr-native-transfer', {
+        targetEntryPointType: EntryPointType.Called,
+        targetIsUpgradable: true,
+      }).accountAuthority,
+    ).toEqual([]);
+  });
+
+  it('treats a known contract as unknown without a network', () => {
+    expect(baseDto('associated-keys-set', { network: null }).accountAuthority).toEqual([
+      'unverifiedEntryPoint',
+    ]);
+  });
+
+  it.each(['cspr-native-transfer', 'wasm-session', 'auction-delegate'] as const)(
+    'reports nothing for %s, which calls no stored contract',
+    fixture => {
+      const dto = baseDto(fixture, { targetEntryPointType: EntryPointType.Caller });
+
+      expect(dto.accountAuthority).toEqual([]);
+    },
+  );
+
+  it('reports a Deploy with custom payment', () => {
+    const tx = deployWith(
+      ExecutableDeployItem.newModuleBytes(PAYMENT_WASM, Args.fromMap({})),
+      nativeTransferSession(),
+    );
+
+    expect(baseDto('cspr-native-transfer', { tx }).accountAuthority).toEqual(['customPayment']);
+  });
+
+  it('reports a TransactionV1 without standard payment', () => {
+    const base = new NativeTransferBuilder()
+      .from(PAYER)
+      .target(PAYER)
+      .amount('2500000000')
+      .chainName('casper-test')
+      .payment(1)
+      .build();
+    const mode = new PaymentLimitedMode();
+    mode.paymentAmount = 2_500_000_000;
+    mode.gasPriceTolerance = 1;
+    mode.standardPayment = false;
+    const pricingMode = new PricingMode();
+    pricingMode.paymentLimited = mode;
+    const tx = Transaction.fromTransactionV1(
+      TransactionV1.makeTransactionV1(
+        TransactionV1Payload.build({
+          initiatorAddr: base.initiatorAddr,
+          args: base.args,
+          ttl: base.ttl,
+          entryPoint: base.entryPoint,
+          pricingMode,
+          timestamp: base.timestamp,
+          transactionTarget: base.target,
+          scheduling: base.scheduling,
+          chainName: 'casper-test',
+        }),
+      ),
+    );
+
+    expect(baseDto('cspr-native-transfer', { tx }).accountAuthority).toEqual(['customPayment']);
+  });
+
+  it('reports custom payment before the Caller entry point', () => {
+    const session = new ExecutableDeployItem();
+    session.storedVersionedContractByHash = new StoredVersionedContractByHash(
+      ContractHash.newContract('aa'.repeat(32)),
+      'transfer',
+      Args.fromMap({}),
+    );
+    const tx = deployWith(
+      ExecutableDeployItem.newModuleBytes(PAYMENT_WASM, Args.fromMap({})),
+      session,
+    );
+
+    expect(
+      baseDto('cspr-native-transfer', { tx, targetEntryPointType: EntryPointType.Caller })
+        .accountAuthority,
+    ).toEqual(['customPayment', 'callerEntryPoint']);
+  });
+});
+
+describe('TxSignatureRequestDto — WASM spending limit', () => {
+  const SENDER = PublicKey.fromHex('01' + '11'.repeat(32));
+  const WASM = new Uint8Array([0, 97, 115, 109]);
+
+  const sessionTx = (args: Args, paymentLimited?: [number, boolean]) => {
+    const base = new SessionBuilder()
+      .from(SENDER)
+      .wasm(WASM)
+      .runtimeArgs(args)
+      .chainName('casper-test')
+      .payment(5_000_000_000)
+      .build();
+
+    if (!paymentLimited) {
+      return base;
+    }
+
+    const mode = new PaymentLimitedMode();
+    mode.paymentAmount = paymentLimited[0];
+    mode.gasPriceTolerance = 1;
+    mode.standardPayment = paymentLimited[1];
+    const pricingMode = new PricingMode();
+    pricingMode.paymentLimited = mode;
+
+    return Transaction.fromTransactionV1(
+      TransactionV1.makeTransactionV1(
+        TransactionV1Payload.build({
+          initiatorAddr: base.initiatorAddr,
+          args: base.args,
+          ttl: base.ttl,
+          entryPoint: base.entryPoint,
+          pricingMode,
+          timestamp: base.timestamp,
+          transactionTarget: base.target,
+          scheduling: base.scheduling,
+          chainName: 'casper-test',
+        }),
+      ),
+    );
+  };
+
+  const wasmAction = (tx: Transaction, csprFiatRate = '0.05') => {
+    const { action } = baseDto('wasm-session', { tx, csprFiatRate });
+    if (!isTxSignatureRequestWasmAction(action)) {
+      throw new Error(`expected WASM, got ${action.type}`);
+    }
+    return action;
+  };
+
+  it('reads a U512 amount as the spending limit', () => {
+    const tx = sessionTx(Args.fromMap({ amount: CLValue.newCLUInt512('2500000000') }));
+
+    expect(wasmAction(tx).spendingLimit).toEqual({
+      amount: '2500000000',
+      decimalAmount: '2.5',
+      formattedDecimalAmount: '2.5',
+      fiatAmount: getCsprFiatAmount('2500000000', '0.05'),
+      decimals: 9,
+      symbol: 'CSPR',
+    });
+  });
+
+  it('reads a U64 amount', () => {
+    const tx = sessionTx(Args.fromMap({ amount: CLValue.newCLUint64('7000000000') }));
+
+    expect(wasmAction(tx).spendingLimit?.amount).toBe('7000000000');
+  });
+
+  it.each([
+    ['no amount', Args.fromMap({})],
+    ['a U256 amount', Args.fromMap({ amount: CLValue.newCLUInt256('5') })],
+    ['a String amount', Args.fromMap({ amount: CLValue.newCLString('5') })],
+  ])('gives a limit of 0 for %s', (_, args) => {
+    expect(wasmAction(sessionTx(args)).spendingLimit?.amount).toBe('0');
+  });
+
+  it('gives no fiat amount without a rate', () => {
+    const tx = sessionTx(Args.fromMap({ amount: CLValue.newCLUInt512('2500000000') }));
+
+    expect(wasmAction(tx, '0').spendingLimit?.fiatAmount).toBe('');
+  });
+
+  it('gives no limit for a TransactionV1 without standard payment', () => {
+    const tx = sessionTx(Args.fromMap({ amount: CLValue.newCLUInt512('2500000000') }), [
+      5_000_000_000,
+      false,
+    ]);
+
+    expect(wasmAction(tx).spendingLimit).toBeNull();
+  });
+
+  it('gives no limit for a Deploy with custom payment', () => {
+    const header = DeployHeader.default();
+    header.account = SENDER;
+    header.chainName = 'casper-test';
+    const tx = Transaction.fromDeploy(
+      Deploy.makeDeploy(
+        header,
+        ExecutableDeployItem.newModuleBytes(WASM, Args.fromMap({})),
+        ExecutableDeployItem.newModuleBytes(
+          WASM,
+          Args.fromMap({ amount: CLValue.newCLUInt512('1000000000') }),
+        ),
+      ),
+    );
+
+    expect(wasmAction(tx).spendingLimit).toBeNull();
   });
 });

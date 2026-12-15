@@ -3,7 +3,7 @@ import { CSPR_COIN, CSPR_NATIVE_TOKEN_ID } from '../../../domain';
 import type { Maybe } from '../../../typings';
 import { calculateSwapRate, getDecimalTokenBalance } from '../../../utils';
 import type { DexTokenApiResponse, RawSwapQuote } from '../../repositories/swap/types';
-import { getPreferredTokenMarketData } from '../common';
+import { getCep18ScalingDecimals, getPreferredTokenMarketData } from '../common';
 
 /**
  * Maps the WCSPR API record to a synthetic native token while keeping the real on-chain
@@ -53,15 +53,12 @@ export class SwapQuoteDto implements ISwapQuote {
     this.recommendedSlippageBps = resp.recommended_slippage_bps;
     this.typeId = typeId;
 
-    this.amountInDecimal = getDecimalTokenBalance(resp.amount_in, tokenIn.decimals, '0');
-    this.amountOutDecimal = getDecimalTokenBalance(resp.amount_out, tokenOut.decimals, '0');
-    this.rate = calculateSwapRate(
-      resp.amount_in,
-      tokenIn.decimals,
-      resp.amount_out,
-      tokenOut.decimals,
-      typeId,
-    );
+    const decimalsIn = getCep18ScalingDecimals(tokenIn.decimals);
+    const decimalsOut = getCep18ScalingDecimals(tokenOut.decimals);
+
+    this.amountInDecimal = getDecimalTokenBalance(resp.amount_in, decimalsIn, '0');
+    this.amountOutDecimal = getDecimalTokenBalance(resp.amount_out, decimalsOut, '0');
+    this.rate = calculateSwapRate(resp.amount_in, decimalsIn, resp.amount_out, decimalsOut, typeId);
   }
 
   readonly amountIn: string;

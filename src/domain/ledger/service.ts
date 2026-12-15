@@ -23,12 +23,17 @@ export interface ICasperLedgerServiceOptions {
   createLedgerApp(transport: ILedgerTransport): ILedgerCasperApp;
   /** Platform hook: detect transport-level "pairing invalidated" errors (RN BLE shapes). Default: () => false. */
   isPairingInvalidatedError?(e: unknown): boolean;
+  /**
+   * Receives what a `supportsTransactionV1Cb` passed to `signTransaction` threw or rejected with.
+   * The signature is returned regardless. Default: the error is dropped.
+   */
+  onCallbackError?(e: unknown): void;
 }
 
 /**
  * A connected Ledger device session. Every method that reports progress does so through
  * {@link subscribeToLedgerEventStatus}, and every failure is a `LedgerError` carrying the
- * `ILedgerEvent` that describes it.
+ * `ILedgerEvent` that describes it, except a mismatched fallback in `getSignedTransaction`.
  */
 export interface ICasperLedgerService {
   /** Accounts from the last successful {@link getAccountList}; cleared on disconnect. */
@@ -65,7 +70,11 @@ export interface ICasperLedgerService {
     supportsTransactionV1Cb?: (publicKey: string, supports: boolean) => Promise<void>,
     tryRestoreConnection?: () => Promise<void>,
   ): Promise<SignResult>;
-  /** @throws {LedgerError} */
+  /**
+   * @throws {FallbackDeployMismatchError} before the device is asked, when `fallbackTxFromDeploy`
+   *   is not the Deploy form of `tx`; no ledger event is emitted for it.
+   * @throws {LedgerError}
+   */
   getSignedTransaction(
     tx: Transaction,
     account: Partial<Pick<LedgerAccount, 'index'>> & Pick<LedgerAccount, 'publicKey'>,

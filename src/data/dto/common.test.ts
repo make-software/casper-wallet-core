@@ -3,9 +3,11 @@ import {
   deriveKeyType,
   dexIdToMarketDataProviderMap,
   getAccountInfoFromMap,
+  getCep18DecimalsRefusal,
   getCsprFiatAmount,
   getHashByType,
   getMarketDataProviderUrl,
+  getNftStandard,
   getNftTokenUrlsMap,
   getPreferredTokenMarketData,
   isCep18Action,
@@ -51,8 +53,8 @@ describe('dto/common helpers', () => {
       );
     });
 
-    it('returns undefined when not found (record lookup)', () => {
-      expect(getAccountInfoFromMap(map, 'unknown', 'accountHash')).toBeUndefined();
+    it('returns null when not found', () => {
+      expect(getAccountInfoFromMap(map, 'unknown', 'accountHash')).toBeNull();
     });
 
     it('returns null when hash is null/undefined', () => {
@@ -136,6 +138,20 @@ describe('dto/common helpers', () => {
       expect(isNftAction('transfer', ContractTypeId.CEP78Nft)).toBe(true);
       expect(isNftAction('transfer', ContractTypeId.Cep18)).toBe(false);
     });
+
+    it('isNftAction does not classify CEP-95 (deploy history unchanged)', () => {
+      expect(isNftAction('transfer_from', ContractTypeId.CEP95NFT)).toBe(false);
+    });
+
+    it('getNftStandard maps contract type ids to NFT standards', () => {
+      expect(getNftStandard(4)).toBe('CEP47');
+      expect(getNftStandard(5)).toBe('CEP47');
+      expect(getNftStandard(7)).toBe('CEP78');
+      expect(getNftStandard(8)).toBe('CEP78');
+      expect(getNftStandard(10)).toBe('CEP95');
+      expect(getNftStandard(2)).toBeNull();
+      expect(getNftStandard(null)).toBeNull();
+    });
   });
 
   describe('getPreferredTokenMarketData', () => {
@@ -160,5 +176,21 @@ describe('dto/common helpers', () => {
       expect(dexIdToMarketDataProviderMap[2]).toBe('CoinGecko');
       expect(dexIdToMarketDataProviderMap[3]).toBe('FriendlyMarket');
     });
+  });
+});
+
+describe('getCep18DecimalsRefusal', () => {
+  it.each([
+    [9, 9, null],
+    [0, 0, null],
+    [18, 18, null],
+    [10, 9, 'decimalsMismatch'],
+    [18, 6, 'decimalsMismatch'],
+    [9, null, 'unverifiedDecimals'],
+    [19, 19, 'unverifiedDecimals'],
+    [9, -1, 'unverifiedDecimals'],
+    [9, 9.5, 'unverifiedDecimals'],
+  ] as const)('(%p, %p) gives %p', (apiDecimals, onChainDecimals, expected) => {
+    expect(getCep18DecimalsRefusal(apiDecimals, onChainDecimals)).toBe(expected);
   });
 });

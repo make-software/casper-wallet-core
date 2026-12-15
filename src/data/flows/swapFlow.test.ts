@@ -16,6 +16,7 @@ import { SwapQuoteType } from '../../domain/swap';
 import { LedgerError, LedgerEventStatus } from '../../domain/ledger';
 import type { ILedgerEvent } from '../../domain/ledger';
 import type { IDexTokenWithAmount } from '../../domain/swap';
+import { SwapDecimalsError } from '../../domain/dex';
 import type { ISwapFlowDeps } from './swapFlow';
 
 const token = (id: string): IDexTokenWithAmount =>
@@ -128,7 +129,71 @@ describe('createSwapFlowRunner', () => {
     ]);
   });
 
-  it('does not build the swap until the approval has settled on chain', async () => {
+  it('passes the first token decimals to the approval build', async () => {
+    const buildApprovalTransaction = jest.fn().mockResolvedValue(BUILT_APPROVAL);
+    const deps = makeDeps({
+      dexContractRepository: stubDexContractRepository({
+        checkApprovalRequired: jest.fn().mockResolvedValue(true),
+        buildApprovalTransaction,
+        buildSwapTransaction: jest.fn().mockResolvedValue(BUILT_SWAP),
+      }),
+    });
+
+    await collect(deps, startParams({ firstToken: { ...token('cep18-in'), decimals: 6 } }));
+
+    expect(buildApprovalTransaction).toHaveBeenCalledWith(
+      expect.objectContaining({ decimals: 6, contractPackageHash: 'cep18-in-hash' }),
+    );
+  });
+
+  it('signs no approval when the swap it serves is refused', async () => {
+    const error = new SwapDecimalsError(
+      'decimalsMismatch',
+      'cep18-out-hash',
+      18,
+      6,
+      'buildSwapTransaction',
+    );
+    const buildApprovalTransaction = jest.fn().mockResolvedValue(BUILT_APPROVAL);
+    const deps = makeDeps({
+      dexContractRepository: stubDexContractRepository({
+        checkApprovalRequired: jest.fn().mockResolvedValue(true),
+        buildApprovalTransaction,
+        buildSwapTransaction: jest.fn().mockRejectedValue(error),
+      }),
+    });
+
+    const { events } = await collect(deps);
+
+    expect(events[events.length - 1]).toEqual({ type: 'failed', leg: 'approval', error });
+    expect(buildApprovalTransaction).not.toHaveBeenCalled();
+    expect(deps.casperTransactionsRepository.sendDexTransaction).not.toHaveBeenCalled();
+  });
+
+  it('ends with a failed approval leg and submits no swap when the approval is refused', async () => {
+    const error = new SwapDecimalsError(
+      'decimalsMismatch',
+      'cep18-in-hash',
+      9,
+      6,
+      'buildApprovalTransaction',
+    );
+    const buildSwapTransaction = jest.fn().mockResolvedValue(BUILT_SWAP);
+    const deps = makeDeps({
+      dexContractRepository: stubDexContractRepository({
+        checkApprovalRequired: jest.fn().mockResolvedValue(true),
+        buildApprovalTransaction: jest.fn().mockRejectedValue(error),
+        buildSwapTransaction,
+      }),
+    });
+
+    const { events } = await collect(deps);
+
+    expect(events[events.length - 1]).toEqual({ type: 'failed', leg: 'approval', error });
+    expect(buildSwapTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('builds the submitted swap only after the approval has settled on chain', async () => {
     const order: string[] = [];
     const deps = makeDeps({
       dexContractRepository: stubDexContractRepository({
@@ -152,9 +217,7 @@ describe('createSwapFlowRunner', () => {
 
     await collect(deps);
 
-    expect(order[0]).toBe('settled');
-    expect(order).toContain('build-swap');
-    expect(order.indexOf('settled')).toBeLessThan(order.indexOf('build-swap'));
+    expect(order).toEqual(['build-swap', 'settled', 'build-swap', 'settled']);
   });
 
   it('derives the approval grant from the same amount the check was made against', async () => {
@@ -195,7 +258,7 @@ describe('createSwapFlowRunner', () => {
 
     expect(types).toEqual(['approval:checking', 'approval:signing', 'failed']);
     expect(result.status).toBe('failed');
-    expect(buildSwapTransaction).not.toHaveBeenCalled();
+    expect(buildSwapTransaction).toHaveBeenCalledTimes(1);
   });
 
   it('stops before the swap when the approval reverts on chain', async () => {
@@ -219,7 +282,7 @@ describe('createSwapFlowRunner', () => {
 
     expect(failed).toMatchObject({ leg: 'approval' });
     expect(result.status).toBe('failed');
-    expect(buildSwapTransaction).not.toHaveBeenCalled();
+    expect(buildSwapTransaction).toHaveBeenCalledTimes(1);
   });
 
   it('tells the settlement watch which artifact was submitted', async () => {

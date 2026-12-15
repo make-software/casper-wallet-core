@@ -12,7 +12,12 @@ export interface IToken extends IEntity {
   readonly iconUrl: Maybe<string> | 'CSPR';
 
   readonly balance: string;
+  /**
+   * `balance` scaled by `decimals`; the unscaled `balance` when `decimals` is not an integer in
+   * [0, 18]. The same rule scales swap amounts.
+   */
   readonly decimalBalance: string;
+  /** `decimalBalance`, formatted for display. */
   readonly formattedDecimalBalance: string;
 
   // is CSPR - for Casper Network

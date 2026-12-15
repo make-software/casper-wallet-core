@@ -2,10 +2,12 @@ import {
   CasperNetwork,
   CSPR_API_PROXY_HEADERS,
   DataResponse,
+  ICasperRpcOptions,
   IAccountInfoRepository,
   IContractPackage,
   IContractPackageRepository,
   IHttpDataProvider,
+  ILogger,
   InvalidTransactionJsonError,
   IPrepareSignatureRequestParams,
   isError,
@@ -17,7 +19,6 @@ import {
   TxSignatureRequestErrorType,
 } from '../../../domain';
 import {
-  HttpHandler,
   RpcClient,
   Transaction,
   TransactionError,
@@ -26,9 +27,15 @@ import {
   AccountIdentifier,
   StateGetAccountInfo,
   Conversions,
+  EntryPointType,
 } from 'casper-js-sdk';
 import { IOdraWasmProxyCloud } from './types';
 import { getCasperNetworkByChainName } from '../../../utils';
+import { createCasperRpcClient } from '../../../utils/casperSdk/rpcClient';
+import {
+  createContractEntryPointCaches,
+  resolveTxTargetEntryPoint,
+} from '../../../utils/casperSdk/entry-point-type';
 import {
   checkIsWasmProxyTx,
   getAccountHashesFromTxSignatureRequest,
@@ -49,7 +56,11 @@ export class TxSignatureRequestRepository implements ITxSignatureRequestReposito
     private _casperWalletApiByEnvUrl: Record<IEnv, string>,
     private _grpcUrl: Record<CasperNetwork, string>,
     private _httpAuthorizationHeader?: string,
+    private _log?: ILogger,
+    private _rpcOptions: Omit<ICasperRpcOptions, 'authorizationHeader'> = {},
   ) {}
+
+  private _entryPointCache = createContractEntryPointCaches();
 
   async prepareSignatureRequest({
     transactionJson,
@@ -58,7 +69,7 @@ export class TxSignatureRequestRepository implements ITxSignatureRequestReposito
     env = 'PRODUCTION',
   }: IPrepareSignatureRequestParams): Promise<ITxSignatureRequest> {
     try {
-      const tx = Transaction.fromJSON(transactionJson);
+      const tx = parseTransactionJson(transactionJson);
 
       const network = getCasperNetworkByChainName(tx.chainName as CasperNetworkName);
 
@@ -103,6 +114,29 @@ export class TxSignatureRequestRepository implements ITxSignatureRequestReposito
         );
       } catch {}
 
+      let targetEntryPointType: EntryPointType | null = null;
+
+      let targetIsLatestPackageVersion = false;
+      let targetIsUpgradable = false;
+
+      if (tx.target.stored) {
+        try {
+          const resolved = await resolveTxTargetEntryPoint(
+            tx,
+            this._createRpcClient(network, withProxyHeader),
+            this._entryPointCache(network),
+            this._log,
+          );
+
+          targetEntryPointType = resolved?.entryPointType ?? null;
+          targetIsUpgradable = resolved?.upgradable ?? false;
+          targetIsLatestPackageVersion =
+            (resolved?.packageVersion?.isLatest ?? false) && !targetIsUpgradable;
+        } catch (e) {
+          this._log?.reportError(e, 'Failed to resolve the target entry point');
+        }
+      }
+
       const rawSignatureRequest = new TxSignatureRequestDto({
         tx,
         network,
@@ -113,6 +147,9 @@ export class TxSignatureRequestRepository implements ITxSignatureRequestReposito
         collectionContractPackage: null,
         isWasmProxyOnApi,
         rpcAccountInfo: null,
+        targetEntryPointType,
+        targetIsLatestPackageVersion,
+        targetIsUpgradable,
       });
 
       try {
@@ -134,19 +171,7 @@ export class TxSignatureRequestRepository implements ITxSignatureRequestReposito
       } catch {}
 
       try {
-        const handler = new HttpHandler(this._grpcUrl[network], 'fetch');
-
-        if (this._httpAuthorizationHeader) {
-          handler.setCustomHeaders({
-            Authorization: this._httpAuthorizationHeader,
-          });
-        }
-
-        if (withProxyHeader) {
-          handler.setReferrer(CSPR_API_PROXY_HEADERS.Referer);
-        }
-
-        const rpcClient = new RpcClient(handler);
+        const rpcClient = this._createRpcClient(network, withProxyHeader);
 
         rpcSenderAccountInfo = await rpcClient.getAccountInfo(
           null,
@@ -159,11 +184,14 @@ export class TxSignatureRequestRepository implements ITxSignatureRequestReposito
         network,
         signingPublicKeyHex,
         csprFiatRate,
-        accountInfoMap: this._accountInfoRepository.accountsInfoMapCache,
+        accountInfoMap: this._accountInfoRepository.getAccountsInfoMapCache(network),
         contractPackage,
         collectionContractPackage,
         rpcAccountInfo: rpcSenderAccountInfo,
         isWasmProxyOnApi,
+        targetEntryPointType,
+        targetIsLatestPackageVersion,
+        targetIsUpgradable,
       });
     } catch (e) {
       if (isError(e)) {
@@ -174,6 +202,14 @@ export class TxSignatureRequestRepository implements ITxSignatureRequestReposito
 
       this._processError(e, 'invalidSignatureRequest');
     }
+  }
+
+  private _createRpcClient(network: CasperNetwork, withProxyHeader: boolean): RpcClient {
+    return createCasperRpcClient(this._grpcUrl[network], {
+      ...this._rpcOptions,
+      ...(withProxyHeader ? {} : { referrerMode: 'none' }),
+      authorizationHeader: this._httpAuthorizationHeader,
+    });
   }
 
   private async _processContractPackage(
@@ -273,19 +309,7 @@ export class TxSignatureRequestRepository implements ITxSignatureRequestReposito
         return null;
       }
 
-      const handler = new HttpHandler(this._grpcUrl[network], 'fetch');
-
-      if (this._httpAuthorizationHeader) {
-        handler.setCustomHeaders({
-          Authorization: this._httpAuthorizationHeader,
-        });
-      }
-
-      if (withProxyHeader) {
-        handler.setReferrer(CSPR_API_PROXY_HEADERS.Referer);
-      }
-
-      const rpcClient = new RpcClient(handler);
+      const rpcClient = this._createRpcClient(network, withProxyHeader);
 
       const contractKey = `hash-${contractHash}`;
       const result = await rpcClient.getStateItem(null, contractKey, []);
@@ -320,14 +344,16 @@ export class TxSignatureRequestRepository implements ITxSignatureRequestReposito
         blake2b(tx.target.session.moduleBytes, { dkLen: 32 }),
       );
 
-      await this._httpProvider.get<DataResponse<IOdraWasmProxyCloud>>({
+      const resp = await this._httpProvider.get<DataResponse<IOdraWasmProxyCloud>>({
         url: `${this._casperWalletApiByEnvUrl[env]}/odra-wasm-proxies/${blake2bHash}`,
         baseURL: '',
         errorType: 'checkWasmProxyRequest',
         ...(withProxyHeader ? { headers: CSPR_API_PROXY_HEADERS } : {}),
       });
 
-      return true;
+      const returnedHash = (resp?.data?.blake2b_hash ?? '').toLowerCase().replace(/^0x/, '');
+
+      return returnedHash === blake2bHash.toLowerCase();
     } catch {
       return false;
     }
@@ -339,5 +365,13 @@ export class TxSignatureRequestRepository implements ITxSignatureRequestReposito
     }
 
     throw new TxSignatureRequestError(e, type);
+  }
+}
+
+function parseTransactionJson(transactionJson: IPrepareSignatureRequestParams['transactionJson']) {
+  try {
+    return Transaction.fromJSON(transactionJson);
+  } catch {
+    throw new InvalidTransactionJsonError();
   }
 }

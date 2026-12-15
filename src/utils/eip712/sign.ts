@@ -1,13 +1,17 @@
 import { KeyAlgorithm, PrivateKey } from 'casper-js-sdk';
 import { fromHex } from '@casper-ecosystem/casper-eip-712';
 import {
+  EIP712Error,
   EIP712SignatureScheme,
   IEIP712SignResult,
   IEIP712SignTypedDataOptions,
   IEIP712TypedData,
+  SignTypedDataErrorCodes,
 } from '../../domain';
 import { convertBytesToHex } from '../crypto';
 import { computeTypedDataEIP712Digest } from './digest';
+
+const DIGEST_HEX = /^(0x)?[0-9a-fA-F]{64}$/;
 
 /**
  * Sign an EIP-712 digest with a casper-js-sdk PrivateKey.
@@ -21,11 +25,20 @@ import { computeTypedDataEIP712Digest } from './digest';
  * Both schemes share the SAME `signAndAddAlgorithmBytes` call below — only casper-js-sdk's internal
  * secp256k1 path applies a SHA-256 prehash; ed25519 receives and signs the digest bytes directly
  * with NO internal prehash.
+ *
+ * @throws EIP712Error (INVALID_PARAMS) unless digestHex is 32 bytes of hex, optionally 0x-prefixed.
  */
 export function signTypedDataEIP712DigestWithKey(
   privateKey: PrivateKey,
   digestHex: string,
 ): IEIP712SignResult {
+  if (!DIGEST_HEX.test(digestHex)) {
+    throw new EIP712Error(
+      new Error('Invalid digest: expected 32 bytes of hex'),
+      'signDigest',
+      SignTypedDataErrorCodes.INVALID_PARAMS,
+    );
+  }
   const signatureBytes = privateKey.signAndAddAlgorithmBytes(fromHex(digestHex));
   return {
     signature: convertBytesToHex(signatureBytes),

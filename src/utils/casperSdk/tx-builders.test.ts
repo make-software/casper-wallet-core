@@ -5,8 +5,10 @@ import {
   KeyAlgorithm,
   makeAuctionManagerDeploy,
   makeCep18TransferDeploy,
+  makeCep18TransferTransaction,
   makeCsprTransferDeploy,
   PrivateKey,
+  Transaction,
 } from 'casper-js-sdk';
 import { CasperNetwork } from '../../domain/common';
 import { CasperSdkNetworkName } from '../../domain/constants';
@@ -100,6 +102,74 @@ describe('buildCsprTransferTransactions', () => {
       expect(transaction.chainName).toBe(chainName);
     },
   );
+
+  const deployIdBytes = (deploy: Deploy) =>
+    (Deploy.toJSON(deploy) as any).session.Transfer.args.find(
+      ([name]: [string]) => name === 'id',
+    )?.[1].bytes;
+  const v1IdBytes = (tx: { toJSON(): unknown }) =>
+    (tx.toJSON() as any).payload.fields.args.Named.find(([name]: [string]) => name === 'id')?.[1]
+      .bytes;
+
+  it('memo "0" is id Some(0) on both forms (2.x)', () => {
+    const { transaction, fallbackDeploy } = buildCsprTransferTransactions(
+      { ...params, memo: '0' },
+      '2.0.0',
+    );
+    expect(v1IdBytes(transaction)).toBe('010000000000000000');
+    expect(deployIdBytes(fallbackDeploy)).toBe('010000000000000000');
+  });
+
+  it('memo "0" is id Some(0) on both forms (1.x)', () => {
+    const { transaction, fallbackDeploy } = buildCsprTransferTransactions(
+      { ...params, memo: '0' },
+      '1.5.8',
+    );
+    expect(deployIdBytes(transaction.getDeploy()!)).toBe('010000000000000000');
+    expect(deployIdBytes(fallbackDeploy)).toBe('010000000000000000');
+  });
+
+  it('an empty memo is no id', () => {
+    const { transaction, fallbackDeploy } = buildCsprTransferTransactions(
+      { ...params, memo: '' },
+      '2.0.0',
+    );
+    expect(v1IdBytes(transaction)).toBeUndefined();
+    expect(deployIdBytes(fallbackDeploy)).toBe('00');
+  });
+
+  it('a memo with leading zeros is the same id on both forms', () => {
+    const { transaction, fallbackDeploy } = buildCsprTransferTransactions(
+      { ...params, memo: '007' },
+      '2.0.0',
+    );
+    expect(v1IdBytes(transaction)).toBe('010700000000000000');
+    expect(deployIdBytes(fallbackDeploy)).toBe('010700000000000000');
+  });
+
+  it('the u64 maximum memo is the exact id on both forms', () => {
+    const { transaction, fallbackDeploy } = buildCsprTransferTransactions(
+      { ...params, memo: '18446744073709551615' },
+      '2.0.0',
+    );
+    expect(v1IdBytes(transaction)).toBe('01ffffffffffffffff');
+    expect(deployIdBytes(fallbackDeploy)).toBe('01ffffffffffffffff');
+  });
+
+  it('refuses a memo that is not a u64', () => {
+    expect(() => buildCsprTransferTransactions({ ...params, memo: 'abc' }, '2.0.0')).toThrow(
+      'Invalid transfer memo "abc": expected an unsigned 64-bit integer',
+    );
+  });
+
+  it('refuses an unknown network before reading the memo', () => {
+    expect(() =>
+      buildCsprTransferTransactions(
+        { ...params, network: 'foo' as CasperNetwork, memo: 'abc' },
+        '2.0.0',
+      ),
+    ).toThrow('Unknown Casper network "foo"');
+  });
 });
 
 describe('buildCep18TransferTransactions', () => {
@@ -156,6 +226,51 @@ describe('buildCep18TransferTransactions', () => {
     expect(Object.fromEntries(paymentArgs).amount.bytes).toBe('04005ed0b2');
   });
 
+  it.each(['2.0.0', '1.5.8'])(
+    '%s: without a version, both forms hash like the SDK 5.3.1 builders',
+    apiVersion => {
+      const { transaction, fallbackDeploy } = buildCep18TransferTransactions(params, apiVersion);
+      const sdkParams = {
+        chainName: 'casper',
+        contractPackageHash: PKG,
+        paymentAmount: '3000000000',
+        recipientPublicKeyHex: recipient,
+        senderPublicKeyHex: sender,
+        transferAmount: '25000000000',
+        timestamp: TS,
+      };
+
+      expect(transaction.hash.toHex()).toBe(
+        makeCep18TransferTransaction({
+          ...sdkParams,
+          casperNetworkApiVersion: apiVersion,
+        }).hash.toHex(),
+      );
+      expect(fallbackDeploy.hash.toHex()).toBe(makeCep18TransferDeploy(sdkParams).hash.toHex());
+    },
+  );
+
+  it('pins the version and major in the V1 tx and the version in the fallback deploy', () => {
+    const { transaction, fallbackDeploy } = buildCep18TransferTransactions(
+      { ...params, contractVersion: 3, protocolVersionMajor: 2 },
+      '2.0.0',
+    );
+
+    const target = transaction.target.stored?.id?.byPackageHash;
+    expect(target?.version).toBe(3);
+    expect(target?.protocolVersionMajor).toBe(2);
+    expect(fallbackDeploy.session.storedVersionedContractByHash?.version).toBe(3);
+  });
+
+  it('1.x: pins the version in the deploy-wrapped transaction', () => {
+    const { transaction } = buildCep18TransferTransactions(
+      { ...params, contractVersion: 3, protocolVersionMajor: 2 },
+      '1.5.8',
+    );
+
+    expect(transaction.getDeploy()?.session.storedVersionedContractByHash?.version).toBe(3);
+  });
+
   it('maps network to chain name via CasperSdkNetworkName', () => {
     const { transaction } = buildCep18TransferTransactions(
       { ...params, network: 'testnet' },
@@ -191,7 +306,7 @@ describe('buildAuctionManagerTransactions', () => {
       const txArgNames = txJson.payload.fields.args.Named.map(([name]: [string]) => name);
       expect(txArgNames).not.toContain('new_validator');
 
-      const fallbackJson = Deploy.toJSON(fallbackDeploy) as any;
+      const fallbackJson = Deploy.toJSON(fallbackDeploy!) as any;
       expect(fallbackJson.session.StoredContractByHash.entry_point).toBe(fallbackEntryPoint);
     },
   );
@@ -208,7 +323,7 @@ describe('buildAuctionManagerTransactions', () => {
     const txArgNames = txJson.payload.fields.args.Named.map(([name]: [string]) => name);
     expect(txArgNames).toContain('new_validator');
 
-    const fallbackJson = Deploy.toJSON(fallbackDeploy) as any;
+    const fallbackJson = Deploy.toJSON(fallbackDeploy!) as any;
     expect(fallbackJson.session.StoredContractByHash.entry_point).toBe('redelegate');
     const fallbackArgNames = fallbackJson.session.StoredContractByHash.args.map(
       ([name]: [string]) => name,
@@ -239,6 +354,25 @@ describe('buildAuctionManagerTransactions', () => {
     );
   });
 
+  it('devnet on 2.x: builds the TransactionV1 without a fallback Deploy', () => {
+    const { transaction, fallbackDeploy } = buildAuctionManagerTransactions(
+      { ...params, network: 'devnet', entryPoint: 'DELEGATE' },
+      '2.0.0',
+    );
+
+    expect(transaction.getTransactionV1()?.payload.chainName).toBe('dev-net');
+    expect(fallbackDeploy).toBeUndefined();
+  });
+
+  it('devnet on 1.x: throws, a Deploy needing an auction contract hash', () => {
+    expect(() =>
+      buildAuctionManagerTransactions(
+        { ...params, network: 'devnet', entryPoint: 'DELEGATE' },
+        '1.5.8',
+      ),
+    ).toThrow();
+  });
+
   it('gasPrice defaults to 1 when omitted', () => {
     const { transaction, fallbackDeploy } = buildAuctionManagerTransactions(
       { ...params, entryPoint: 'DELEGATE' },
@@ -246,7 +380,7 @@ describe('buildAuctionManagerTransactions', () => {
     );
     const txJson = transaction.toJSON() as unknown as Record<string, any>;
     expect(txJson.payload.pricing_mode.PaymentLimited.gas_price_tolerance).toBe(1);
-    expect((Deploy.toJSON(fallbackDeploy) as any).header.gas_price).toBe(1);
+    expect((Deploy.toJSON(fallbackDeploy!) as any).header.gas_price).toBe(1);
   });
 });
 
@@ -301,6 +435,27 @@ describe('buildNftTransferTransactions', () => {
     expect(JSON.stringify(Deploy.toJSON(deploy as Deploy))).toBe(
       JSON.stringify(Deploy.toJSON(direct)),
     );
+  });
+
+  it('pins both forms to the given package version', () => {
+    const { transaction, fallbackDeploy } = buildNftTransferTransactions(
+      { ...params, contractVersion: 4, protocolVersionMajor: 2 },
+      '2.0.0',
+    );
+    const target = transaction.target.stored?.id.byPackageHash;
+
+    expect(target?.version).toBe(4);
+    expect(target?.protocolVersionMajor).toBe(2);
+    expect(fallbackDeploy.session.storedVersionedContractByHash?.version).toBe(4);
+  });
+
+  it('1.x: pins the Deploy-derived transaction to the given version', () => {
+    const { transaction } = buildNftTransferTransactions(
+      { ...params, contractVersion: 4, protocolVersionMajor: 2 },
+      '1.5.8',
+    );
+
+    expect(transaction.getDeploy()?.session.storedVersionedContractByHash?.version).toBe(4);
   });
 
   it('CEP95, 2.x: V1 tx entry point transfer_from', () => {
@@ -364,5 +519,209 @@ describe('barrel discipline', () => {
     expect(
       (casperSdkBarrel as Record<string, unknown>).buildCsprTransferTransactions,
     ).toBeUndefined();
+  });
+});
+
+describe('unknown network', () => {
+  const network = 'foo' as CasperNetwork;
+  const UNKNOWN = 'Unknown Casper network "foo"';
+
+  it.each(['2.0.0', '1.5.8'])('refuses a CSPR transfer (API %s)', version => {
+    expect(() =>
+      buildCsprTransferTransactions(
+        {
+          network,
+          senderPublicKeyHex: sender,
+          recipientPublicKeyHex: recipient,
+          transferAmountMotes: '1',
+          timestamp: TS,
+        },
+        version,
+      ),
+    ).toThrow(UNKNOWN);
+  });
+
+  it('refuses a CEP-18 transfer', () => {
+    expect(() =>
+      buildCep18TransferTransactions(
+        {
+          network,
+          contractPackageHash: PKG,
+          senderPublicKeyHex: sender,
+          recipientPublicKeyHex: recipient,
+          transferAmountMotes: '1',
+          paymentAmountMotes: '1',
+          timestamp: TS,
+        },
+        '2.0.0',
+      ),
+    ).toThrow(UNKNOWN);
+  });
+
+  it('refuses an NFT transfer', () => {
+    expect(() =>
+      buildNftTransferTransactions(
+        {
+          network,
+          contractPackageHash: PKG,
+          nftStandard: 'CEP78',
+          senderPublicKeyHex: sender,
+          recipientPublicKeyHex: recipient,
+          paymentAmountMotes: '15000000000',
+          tokenId: '1',
+          timestamp: TS,
+        },
+        '2.0.0',
+      ),
+    ).toThrow(UNKNOWN);
+  });
+
+  it('refuses an auction call', () => {
+    expect(() =>
+      buildAuctionManagerTransactions(
+        {
+          network,
+          entryPoint: 'DELEGATE',
+          delegatorPublicKeyHex: sender,
+          validatorPublicKeyHex: recipient,
+          amountMotes: '500000000000',
+          paymentAmountMotes: '2500000000',
+          timestamp: TS,
+        },
+        '2.0.0',
+      ),
+    ).toThrow(UNKNOWN);
+  });
+});
+
+describe('one parameter set', () => {
+  const NEW_VALIDATOR = PrivateKey.generate(KeyAlgorithm.ED25519).publicKey.toHex();
+  const VALIDATOR = PrivateKey.generate(KeyAlgorithm.ED25519).publicKey.toHex();
+
+  const builds = {
+    cspr: (over: object, api: string) =>
+      buildCsprTransferTransactions(
+        {
+          network: 'testnet',
+          senderPublicKeyHex: sender,
+          recipientPublicKeyHex: recipient,
+          transferAmountMotes: '2500000000',
+          timestamp: TS,
+          ...over,
+        },
+        api,
+      ),
+    cep18: (over: object, api: string) =>
+      buildCep18TransferTransactions(
+        {
+          network: 'testnet',
+          contractPackageHash: PKG,
+          senderPublicKeyHex: sender,
+          recipientPublicKeyHex: recipient,
+          transferAmountMotes: '1000',
+          paymentAmountMotes: '1500000000',
+          timestamp: TS,
+          ...over,
+        },
+        api,
+      ),
+    nft: (over: object, api: string) =>
+      buildNftTransferTransactions(
+        {
+          network: 'testnet',
+          contractPackageHash: PKG,
+          nftStandard: 'CEP78',
+          senderPublicKeyHex: sender,
+          recipientPublicKeyHex: recipient,
+          paymentAmountMotes: '3000000000',
+          tokenId: '7',
+          timestamp: TS,
+          ...over,
+        },
+        api,
+      ),
+    auction: (over: object, api: string) =>
+      buildAuctionManagerTransactions(
+        {
+          network: 'testnet',
+          entryPoint: 'DELEGATE',
+          delegatorPublicKeyHex: sender,
+          validatorPublicKeyHex: VALIDATOR,
+          amountMotes: '500000000000',
+          paymentAmountMotes: '2500000000',
+          timestamp: TS,
+          ...over,
+        },
+        api,
+      ),
+  };
+
+  describe.each(Object.entries(builds))('%s', (_name, build) => {
+    it.each(['2.0.0', '1.5.8'])('forwards gasPrice to both forms on API %s', api => {
+      const { transaction, fallbackDeploy } = build({ gasPrice: 3 }, api);
+
+      expect(transaction.pricingMode.paymentLimited?.gasPriceTolerance).toBe(3);
+      expect(fallbackDeploy!.header.gasPrice).toBe(3);
+    });
+
+    it('gives both forms one timestamp when none is passed', () => {
+      const RealDate = Date;
+      let tick = 0;
+      class TickingDate extends RealDate {
+        constructor(...args: ConstructorParameters<DateConstructor> | []) {
+          if (args.length === 0) {
+            super(RealDate.now() + tick++);
+          } else {
+            super(...(args as ConstructorParameters<DateConstructor>));
+          }
+        }
+
+        static override now() {
+          return RealDate.now() + tick++;
+        }
+      }
+      global.Date = TickingDate as DateConstructor;
+
+      try {
+        const { transaction, fallbackDeploy } = build({ timestamp: undefined }, '2.0.0');
+
+        expect(transaction.timestamp).toEqual(Transaction.fromDeploy(fallbackDeploy!).timestamp);
+      } finally {
+        global.Date = RealDate;
+      }
+    });
+  });
+
+  describe.each(['2.0.0', '1.5.8'])('auction on API %s', api => {
+    it.each(['DELEGATE', 'UNDELEGATE'] as const)(
+      'leaves new_validator out of %s even when one is passed',
+      entryPoint => {
+        const { transaction, fallbackDeploy } = builds.auction(
+          { entryPoint, newValidatorPublicKeyHex: NEW_VALIDATOR },
+          api,
+        );
+
+        expect(transaction.args.getByName('new_validator')).toBeUndefined();
+        expect(
+          Transaction.fromDeploy(fallbackDeploy!).args.getByName('new_validator'),
+        ).toBeUndefined();
+      },
+    );
+
+    it('puts new_validator on both forms of a redelegate', () => {
+      const { transaction, fallbackDeploy } = builds.auction(
+        { entryPoint: 'REDELEGATE', newValidatorPublicKeyHex: NEW_VALIDATOR },
+        api,
+      );
+
+      expect(transaction.args.getByName('new_validator')).toBeDefined();
+      expect(Transaction.fromDeploy(fallbackDeploy!).args.getByName('new_validator')).toBeDefined();
+    });
+
+    it('refuses a redelegate without a new validator', () => {
+      expect(() => builds.auction({ entryPoint: 'REDELEGATE' }, api)).toThrow(
+        'Missing newValidatorPublicKeyHex param',
+      );
+    });
   });
 });
