@@ -132,6 +132,7 @@ export class TxSignatureRequestDto implements ITxSignatureRequest {
       collectionContractPackage,
       isWasmProxyOnApi ?? false,
       targetIsLatestPackageVersion,
+      rpcAccountInfo,
     );
   }
 
@@ -171,6 +172,7 @@ export function getTxSignatureRequestAction(
   collectionContractPackage: Maybe<IContractPackage>,
   isWasmProxyOnApi: boolean,
   targetIsLatestPackageVersion = false,
+  rpcAccountInfo: Maybe<StateGetAccountInfo> = null,
 ): ITxSignatureRequestActionUnion {
   const entryPointType: TransactionEntryPointEnum = tx.entryPoint.type;
   const contractTypeId = callsLatestPackageVersion(tx, targetIsLatestPackageVersion)
@@ -240,7 +242,12 @@ export function getTxSignatureRequestAction(
         network &&
         isContractSpecificContractCall(tx, AssociatedKeysContractInfo[network])
       ) {
-        return getTxSignatureRequestAssociatedKeysAction(tx, accountInfoMap, contractPackage);
+        return getTxSignatureRequestAssociatedKeysAction(
+          tx,
+          accountInfoMap,
+          contractPackage,
+          rpcAccountInfo?.account ?? null,
+        );
       } else if (network && isContractSpecificContractCall(tx, CSPRMarketContractInfo[network])) {
         return getTxSignatureRequestCasperMarketAction(
           tx,

@@ -9,6 +9,7 @@ import {
   ContractCallBuilder,
   Key,
   PublicKey,
+  StateGetAccountInfo,
   Transaction,
 } from 'casper-js-sdk';
 
@@ -204,5 +205,112 @@ describe('getTxSignatureRequestAssociatedKeysAction', () => {
       [KEY_B, 2],
     ]);
     expect(action.keysUpdate?.deploymentThreshold.value).toBe(2);
+  });
+});
+
+const SENDER_HASH = PublicKey.fromHex(SENDER).accountHash().toHex();
+
+const accountState = (
+  keys: Array<[string, number]>,
+  thresholds = { deployment: 1, keyManagement: 1 },
+) =>
+  ({
+    account: {
+      associatedKeys: keys.map(([hash, weight]) => ({
+        accountHash: { toHex: () => hash },
+        weight,
+      })),
+      actionThresholds: thresholds,
+    },
+  }) as unknown as StateGetAccountInfo;
+
+const setKeys = (keys: Array<[string, number]>) =>
+  buildTx(
+    'set_associated_keys',
+    setKeysArgs({
+      keys: accountKeys(keys.map(([hash]) => hash)),
+      weights: weights(keys.map(([, weight]) => weight)),
+    }),
+  );
+
+const rows = (tx: Transaction, rpcAccountInfo: StateGetAccountInfo | null) =>
+  actionOf(tx, { rpcAccountInfo }).keysUpdate?.keys.map(key => [
+    key.accountHash,
+    key.kind,
+    key.weight,
+    key.currentWeight,
+  ]);
+
+describe('getTxSignatureRequestAssociatedKeysAction — comparison with the sender account', () => {
+  it('marks a new key added and an untouched key unchanged', () => {
+    const tx = setKeys([
+      [SENDER_HASH, 1],
+      [KEY_A, 1],
+    ]);
+
+    expect(rows(tx, accountState([[SENDER_HASH, 1]]))).toEqual([
+      [SENDER_HASH, 'unchanged', 1, 1],
+      [KEY_A, 'added', 1, null],
+    ]);
+    expect(
+      actionOf(tx, { rpcAccountInfo: accountState([[SENDER_HASH, 1]]) }).keysUpdate
+        ?.isCurrentStateKnown,
+    ).toBe(true);
+  });
+
+  it('marks a key with a different weight updated', () => {
+    expect(rows(setKeys([[SENDER_HASH, 3]]), accountState([[SENDER_HASH, 1]]))).toEqual([
+      [SENDER_HASH, 'updated', 3, 1],
+    ]);
+  });
+
+  it('appends associated keys absent from the call as omitted, in account order', () => {
+    const state = accountState([
+      [SENDER_HASH, 1],
+      [KEY_B, 1],
+    ]);
+
+    expect(rows(setKeys([[KEY_A, 1]]), state)).toEqual([
+      [KEY_A, 'added', 1, null],
+      [SENDER_HASH, 'omitted', null, 1],
+      [KEY_B, 'omitted', null, 1],
+    ]);
+  });
+
+  it('gives each threshold its current value', () => {
+    const { keysUpdate } = actionOf(setKeys([[SENDER_HASH, 1]]), {
+      rpcAccountInfo: accountState([[SENDER_HASH, 1]], { deployment: 1, keyManagement: 1 }),
+    });
+
+    expect(keysUpdate?.deploymentThreshold).toEqual({ value: 2, currentValue: 1 });
+    expect(keysUpdate?.keyManagementThreshold).toEqual({ value: 3, currentValue: 1 });
+  });
+
+  it('marks both rows of a duplicated new key added', () => {
+    const tx = setKeys([
+      [KEY_A, 1],
+      [KEY_A, 3],
+    ]);
+
+    expect(rows(tx, accountState([[SENDER_HASH, 1]]))).toEqual([
+      [KEY_A, 'added', 1, null],
+      [KEY_A, 'added', 3, null],
+      [SENDER_HASH, 'omitted', null, 1],
+    ]);
+  });
+
+  it('leaves every key unknown without an account', () => {
+    expect(rows(setKeys([[KEY_A, 1]]), null)).toEqual([[KEY_A, 'unknown', 1, null]]);
+  });
+
+  it('builds no keys update for another entry point even with an account', () => {
+    const tx = buildTx('add_associated_key', {
+      account: CLValue.newCLKey(Key.newKey(`account-hash-${KEY_A}`)),
+      weight: CLValue.newCLUint8(255),
+    });
+
+    expect(
+      actionOf(tx, { rpcAccountInfo: accountState([[SENDER_HASH, 1]]) }).keysUpdate,
+    ).toBeNull();
   });
 });
