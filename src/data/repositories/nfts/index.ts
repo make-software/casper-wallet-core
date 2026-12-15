@@ -62,7 +62,7 @@ export class NftsRepository implements INftsRepository {
     }
   }
 
-  async deriveNftMediaType(url: string, withProxyHeader = true): Promise<NftContentType> {
+  async deriveNftMediaType(url: string, withProxyHeader = false): Promise<NftContentType> {
     try {
       const headers = await this._httpProvider.head({
         url,
