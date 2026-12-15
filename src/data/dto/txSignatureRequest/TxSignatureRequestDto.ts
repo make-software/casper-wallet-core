@@ -23,7 +23,7 @@ import {
   NftStandard,
 } from '../../../domain';
 import { Maybe } from '../../../typings';
-import { isKeysEqual } from '../../../utils';
+import { isKeysEqual, isTxSignatureRequestAssociatedKeysAction } from '../../../utils';
 import {
   deriveKeyType,
   getAccountInfoFromMap,
@@ -102,18 +102,6 @@ export class TxSignatureRequestDto implements ITxSignatureRequest {
     this.senderKeyType = this.senderAccountInfo?.publicKey ? 'publicKey' : senderKeyType;
 
     this.payment = getTxSignatureRequestPayment(tx, csprFiatRate);
-    const isKnownContractCall =
-      !!network &&
-      [AuctionManagerContractInfo, AssociatedKeysContractInfo, CSPRMarketContractInfo].some(info =>
-        isContractSpecificContractCall(tx, info[network]),
-      );
-    this.accountAuthority = getTxSignatureRequestAccountAuthority(
-      tx,
-      this.payment,
-      targetEntryPointType,
-      isKnownContractCall,
-      targetIsUpgradable,
-    );
     this.paymentAmount = this.payment.kind === 'amount' ? this.payment.amount : 'N/A';
     this.formattedPaymentAmount =
       this.payment.kind === 'amount' ? this.payment.formattedDecimalAmount : 'N/A';
@@ -133,6 +121,20 @@ export class TxSignatureRequestDto implements ITxSignatureRequest {
       isWasmProxyOnApi ?? false,
       targetIsLatestPackageVersion,
       rpcAccountInfo,
+    );
+
+    const isKnownContractCall =
+      !!network &&
+      ([AuctionManagerContractInfo, CSPRMarketContractInfo].some(info =>
+        isContractSpecificContractCall(tx, info[network]),
+      ) ||
+        (isTxSignatureRequestAssociatedKeysAction(this.action) && this.action.keysUpdate !== null));
+    this.accountAuthority = getTxSignatureRequestAccountAuthority(
+      tx,
+      this.payment,
+      targetEntryPointType,
+      isKnownContractCall,
+      targetIsUpgradable,
     );
   }
 
