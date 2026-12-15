@@ -4,6 +4,19 @@ All notable changes to **CasperWalletCore** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] — casper-js-sdk 5.4.0
+
+### Changed
+
+- `casper-js-sdk` 5.3.1 → 5.4.0. Its stricter parsing rejects more malformed transaction JSON as
+  `InvalidTransactionJsonError`, and RPC calls now time out after 300 s.
+- `buildAuctionManagerTransactions` returns no `fallbackDeploy` on a chain whose auction contract
+  hash the SDK does not know (devnet); on such a chain a Casper 1.x build throws.
+  `IBuiltCasperTransaction.fallbackDeploy` is optional; the CSPR, CEP-18 and NFT builders return
+  `IBuiltCasperTransfer`, where it is required.
+- `getAccountHashFromPublicKey` still hashes a key that is not a curve point, which the SDK's
+  `PublicKey.fromHex` now rejects.
+
 ## [Unreleased] — Ledger and software signing parity
 
 **Release with the app update.** New error message key `'errors:fallback-deploy-mismatch'`.
@@ -14,8 +27,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   the first difference). The Ledger service throws it from `getSignedTransaction` when the
   fallback Deploy does not match the TransactionV1, before the device is asked to sign. The check
   reads the signed bytes, not the `Transaction` wrapper's copied fields. A transaction or fallback
-  whose hashes do not match its body fails as `'hash'`; a session or payment setting more than one
-  variant fails as `'target'` or `'payment'`; a V1 scheduled for later fails as `'scheduling'`, and
+  whose hashes do not match its body fails as `'hash'`, as does a session or payment setting more
+  than one variant; a V1 scheduled for later fails as `'scheduling'`, and
   a stored V1 not on VM1 as `'target'`. A Deploy cannot pin a protocol major, so pass a fallback
   only when the contract version alone resolves to the same contract.
 - `getNftTransferEntryPoint(standard)`: `transfer_from` for CEP-95, else `transfer`.
@@ -198,20 +211,10 @@ Render the fee from `payment.kind`.
   maximum is `gasLimit × gasPriceTolerance`. On any other chain name, aliases such as `mainnet`
   or `x:casper` included, it has no known amount (`reason: 'unreadableAmount'`).
 - A TransactionV1 PaymentLimited amount of `0` is a known `'0'` (it was `'N/A'`).
-- `prepareSignatureRequest` rejects with `InvalidTransactionJsonError` (`reason:
-'ambiguousVariant'`) a Deploy whose session or payment JSON sets more than one variant (for
-  example `ModuleBytes` and `Transfer`), a TransactionV1 whose pricing mode sets more than one (for
-  example `PaymentLimited` and `Fixed`; it showed the PaymentLimited amount, or `'N/A'` when that
-  was 0 or absent), and a TransactionV1 whose stored target sets more than one of `ByHash`,
-  `ByName`, `ByPackageHash` and `ByPackageName`. The SDK showed such a transaction as the variant it
-  reads first, which can differ from the one that is signed: a wasm Deploy appeared as a native
-  transfer with a 0.1 CSPR fee, a PaymentLimited fee was hidden as N/A, and a call to one contract
-  appeared as a call to a known token, auction or market package. `message` is unchanged.
-- `InvalidTransactionJsonError` gains `reason: 'malformed' | 'ambiguousVariant'`
-  (`InvalidTransactionJsonReason`), set by an optional second constructor argument that defaults to
-  `'malformed'`.
 - `prepareSignatureRequest` rejects transaction JSON the SDK cannot parse with
-  `InvalidTransactionJsonError` (`reason: 'malformed'`); it was a generic `TxSignatureRequestError`.
+  `InvalidTransactionJsonError`; it was a generic `TxSignatureRequestError`. With casper-js-sdk
+  5.4.0 this includes a Deploy session or payment, a TransactionV1 pricing mode or a stored target
+  that sets more than one variant.
 
 ## [Unreleased] — Native and system-contract actions: auction arguments, reservations, Burn, hash-only classification
 
