@@ -11,7 +11,7 @@ import {
   getBlockExplorerContractPackageUrl,
   getDecimalTokenBalance,
 } from '../../../../utils';
-import { getTxSignatureRequestArgs } from './argumentsParser';
+import { getTxSignatureRequestArgs, hidesMapEntries } from './argumentsParser';
 import { getWasmProxyContractPackageHash } from '../common';
 import { getCsprFiatAmount } from '../../common';
 import { blake2b } from '@noble/hashes/blake2';
@@ -75,20 +75,6 @@ function isPurseReference(value: CLValue): boolean {
   }
 }
 
-/** True when the card cannot show every encoded entry: a key repeats or two keys print alike. */
-function isMapWithRepeatedKey(value: CLValue): boolean {
-  if (value.type.getTypeID() !== TypeID.Map || !value.map) {
-    return false;
-  }
-
-  const entries = value.map.getData();
-  const bytes = value.bytes();
-  const encodedCount = new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0, true);
-  const shownKeys = new Set(entries.map(entry => entry.inner1.toString()));
-
-  return encodedCount !== entries.length || shownKeys.size !== entries.length;
-}
-
 /**
  * The proxy approval card, or null when the session must be shown as plain WASM: no target
  * package or entry point, a package-hash clash, a non-U512 `attached_value`, embedded args that
@@ -132,7 +118,7 @@ export function getTxSignatureRequestWasmProxyAction(
     if (
       !embeddedArgs ||
       [...embeddedArgs.args.values()].some(
-        value => someNested(value, isPurseReference) || someNested(value, isMapWithRepeatedKey),
+        value => someNested(value, isPurseReference) || someNested(value, hidesMapEntries),
       )
     ) {
       return null;

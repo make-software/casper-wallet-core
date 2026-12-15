@@ -101,7 +101,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `cancelled` with the hashes. Swap `cancel()` during a build stops before anything is signed.
 - Ledger: a rejected `supportsTransactionV1Cb` is no longer unhandled.
 - A Deploy's standard payment above 2^53 motes is read exactly.
-- A map argument keyed `"__proto__"` is no longer dropped.
+- A map argument keyed `"__proto__"` is no longer dropped. A map whose key repeats or whose keys
+  print alike is shown as a `list` of `[key, value]` tuples, so every entry is visible.
 - `getContractNftUrl` percent-encodes the token id; NFT metadata values over 10,000 characters
   are truncated.
 

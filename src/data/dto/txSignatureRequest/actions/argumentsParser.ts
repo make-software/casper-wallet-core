@@ -1,5 +1,16 @@
-import { AccountHash, Args, CLValue, Conversions, Hash, TypeID, URef } from 'casper-js-sdk';
+import {
+  AccountHash,
+  Args,
+  CLTypeMap,
+  CLValue,
+  CLValueParser,
+  Conversions,
+  Hash,
+  TypeID,
+  URef,
+} from 'casper-js-sdk';
 import { IAccountInfo, ITxSignatureRequestArg } from '../../../../domain';
+import { Maybe } from '../../../../typings';
 import { getAccountInfoFromMap } from '../../common';
 import { getBlockExplorerAccountUrl, getBlockExplorerHashUrl } from '../../../../utils';
 
@@ -148,6 +159,20 @@ function parseArg(
 
     case TypeID.Map: {
       const entries = arg.map?.getData() ?? [];
+      const pairs = hidesMapEntries(arg) ? decodeMapEntries(arg) : null;
+
+      if (pairs) {
+        return [
+          key,
+          {
+            type: 'list',
+            value: pairs.map(pair => ({
+              type: 'tuple',
+              value: pair.map(inner => parseArg(['', inner], accountInfoMap, chainName)[1]),
+            })),
+          },
+        ];
+      }
 
       return [
         key,
@@ -330,4 +355,49 @@ function dateFromUnixTimestamp(str: string): string | null {
   }
 
   return null;
+}
+
+function readEncodedCount(map: CLValue): number {
+  const bytes = map.bytes();
+
+  return new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0, true);
+}
+
+/**
+ * True for a map whose entries cannot all be shown keyed by display string: a key repeats in its
+ * bytes or two keys print alike. Such a map is shown as a list of `[key, value]` tuples.
+ */
+export function hidesMapEntries(value: CLValue): boolean {
+  if (value.type.getTypeID() !== TypeID.Map || !value.map) {
+    return false;
+  }
+
+  const entries = value.map.getData();
+  const shownKeys = new Set(entries.map(entry => entry.inner1.toString()));
+
+  return readEncodedCount(value) !== entries.length || shownKeys.size !== entries.length;
+}
+
+function decodeMapEntries(map: CLValue): Maybe<[CLValue, CLValue][]> {
+  if (!(map.type instanceof CLTypeMap)) {
+    return null;
+  }
+
+  try {
+    const count = readEncodedCount(map);
+    const pairs: [CLValue, CLValue][] = [];
+    let rest = map.bytes().subarray(4);
+
+    for (let index = 0; index < count; index++) {
+      const decodedKey = CLValueParser.fromBytesByType(rest, map.type.key);
+      const decodedValue = CLValueParser.fromBytesByType(decodedKey.bytes, map.type.val);
+
+      pairs.push([decodedKey.result, decodedValue.result]);
+      rest = decodedValue.bytes;
+    }
+
+    return rest.length === 0 ? pairs : null;
+  } catch {
+    return null;
+  }
 }
