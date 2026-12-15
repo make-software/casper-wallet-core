@@ -124,16 +124,17 @@ const DUPLICATE_NAMES =
   '0102' +
   '08';
 
-const MAP_KEY_COLLISION =
-  '01000000' +
-  '010000006d' +
-  '1e000000' +
-  '02000000' +
-  '0100000061' +
-  '0100000000000000' +
-  '0100000061' +
-  '0200000000000000' +
-  '110a05';
+const REPEATED_KEY_MAP =
+  '02000000' + '0100000061' + '0100000000000000' + '0100000061' + '0200000000000000';
+const STRING_U64_MAP_TYPE = '110a05';
+
+const u32Hex = (n: number) => n.toString(16).padStart(8, '0').match(/../g)!.reverse().join('');
+
+/** Embedded args holding one argument `m` with the given value bytes and CL type bytes. */
+const oneArg = (valueHex: string, typeHex: string) =>
+  '01000000' + '010000006d' + u32Hex(valueHex.length / 2) + valueHex + typeHex;
+
+const MAP_KEY_COLLISION = oneArg(REPEATED_KEY_MAP, STRING_U64_MAP_TYPE);
 
 describe('getTxSignatureRequestWasmProxyAction — embedded args', () => {
   const stringMap = () => {
@@ -158,20 +159,33 @@ describe('getTxSignatureRequestWasmProxyAction — embedded args', () => {
     expect(action?.args.m).toBeDefined();
   });
 
-  it('shows the last value of a repeated map key', () => {
-    const action = run(proxyArgs({ args: embedded(MAP_KEY_COLLISION) }));
-
-    expect(action?.args.m).toEqual({ type: 'map', value: { a: { type: 'number', value: '2' } } });
-  });
-
   it.each([
     ['duplicate argument names', DUPLICATE_NAMES],
+    ['a repeated map key', MAP_KEY_COLLISION],
     ['trailing bytes', `${ONE_AMOUNT_ARG}ff`],
     ['truncated bytes', ONE_AMOUNT_ARG.slice(0, -4)],
     ['an empty list', ''],
     ['a non-canonical option tag', '01000000' + '0100000078' + '02000000' + '0207' + '0d03'],
   ])('is not a proxy action for %s', (_, hex) => {
     expect(run(proxyArgs({ args: embedded(hex) }))).toBeNull();
+  });
+
+  it.each([
+    ['in a list', '01000000' + REPEATED_KEY_MAP, '0e' + STRING_U64_MAP_TYPE],
+    ['in an option', '01' + REPEATED_KEY_MAP, '0d' + STRING_U64_MAP_TYPE],
+    ['in a 1-tuple', REPEATED_KEY_MAP, '12' + STRING_U64_MAP_TYPE],
+    ['as a map value', '01000000' + '010000006b' + REPEATED_KEY_MAP, '110a' + STRING_U64_MAP_TYPE],
+  ])('is not a proxy action for a repeated map key %s', (_, valueHex, typeHex) => {
+    expect(run(proxyArgs({ args: embedded(oneArg(valueHex, typeHex)) }))).toBeNull();
+  });
+
+  it('accepts a nested map without a repeated key', () => {
+    const inner = '01000000' + '0100000061' + '0100000000000000';
+    const action = run(
+      proxyArgs({ args: embedded(oneArg('01000000' + inner, '0e' + STRING_U64_MAP_TYPE)) }),
+    );
+
+    expect(action?.type).toBe('WASM_PROXY');
   });
 
   const PURSE = `uref-${'aa'.repeat(32)}-007`;
