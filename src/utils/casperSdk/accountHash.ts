@@ -9,9 +9,9 @@ import { bytesToHex, concatBytes, hexToBytes, utf8ToBytes } from '@noble/hashes/
  * deferred behind a dynamic import, and a single `casper-js-sdk` import costs the whole prebuilt
  * UMD blob. Keep it dependency-free — do not add repo-internal imports here.
  *
- * Parity with `PublicKey.fromHex(hex).accountHash().toHex()` is a hard requirement and is enforced
- * by `accountHash.test.ts`, which uses the SDK itself as the oracle. An account hash that differs
- * from the SDK's would send funds to the wrong address.
+ * Parity with `PublicKey.fromHex(hex).accountHash().toHex()` for every key the SDK accepts is a
+ * hard requirement and is enforced by `accountHash.test.ts`, which uses the SDK itself as the
+ * oracle. An account hash that differs from the SDK's would send funds to the wrong address.
  */
 
 // PublicKey casper nomenclature:
@@ -28,13 +28,9 @@ import { bytesToHex, concatBytes, hexToBytes, utf8ToBytes } from '@noble/hashes/
 const ACCOUNT_HASH_LENGTH = 32;
 
 /**
- * The exact shape check `PublicKey.fromHex` performs: `01` + 32 bytes (ED25519), or `02` + 33
- * bytes (SECP256K1), upper- or lower-case.
- *
- * Note that the SDK does *not* verify the key is a point on the curve here — `fromHex` delegates
- * to `PublicKey.fromBuffer`, which calls the per-algorithm constructors, not the `fromBytes`
- * factories that would check. Adding a curve check would make this helper reject keys the SDK
- * accepts, i.e. break parity, so the validation stops exactly where the SDK's does.
+ * The shape check `PublicKey.fromHex` performs: `01` + 32 bytes (ED25519), or `02` + 33 bytes
+ * (SECP256K1), upper- or lower-case. Unlike the SDK, no curve-point check: a key that is not on
+ * the curve still gets an account hash here.
  */
 const PUBLIC_KEY_HEX_PATTERN = /^0(1[0-9a-fA-F]{64}|2[0-9a-fA-F]{66})$/;
 
@@ -54,7 +50,8 @@ const SEPARATOR_BYTE = new Uint8Array([0]);
  * Derives the account hash for a public key: `blake2b-256(algorithmName ‖ 0x00 ‖ publicKeyBytes)`.
  *
  * Byte-for-byte equivalent to `PublicKey.fromHex(publicKey).accountHash().toHex()`, without
- * linking `casper-js-sdk`.
+ * linking `casper-js-sdk`, for every key the SDK accepts; a key that is not a curve point, which
+ * the SDK rejects, is hashed all the same.
  *
  * @param publicKey - Public key as base16 hex including the algorithm prefix — `01` + 64 chars for
  *   ED25519, `02` + 66 chars for SECP256K1.
