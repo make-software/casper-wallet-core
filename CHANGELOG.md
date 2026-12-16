@@ -4,7 +4,7 @@ All notable changes to **CasperWalletCore** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [2.2.0] - Unreleased
+## [2.2.0] - 2026-12-16
 
 **Release with the app update.**
 
@@ -535,6 +535,7 @@ Tag exists; no GitHub release notes were published. See the
 Tagged but not published as GitHub Releases. See the
 [tag list](https://github.com/make-software/casper-wallet-core/tags) for history.
 
+[2.2.0]: https://github.com/make-software/casper-wallet-core/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/make-software/casper-wallet-core/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/make-software/casper-wallet-core/compare/v1.4.0...v2.0.0
 [1.4.0]: https://github.com/make-software/casper-wallet-core/compare/v1.3.0...v1.4.0
