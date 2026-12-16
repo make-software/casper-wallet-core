@@ -870,8 +870,15 @@ describe('TxSignatureRequestDto — account authority', () => {
     expect(dto.accountAuthority).toEqual(['callerEntryPoint']);
   });
 
+  it('reports the entry point of an associated-keys call it cannot decode', () => {
+    expect(baseDto('associated-keys-set').accountAuthority).toEqual(['unverifiedEntryPoint']);
+    expect(
+      baseDto('associated-keys-set', { targetEntryPointType: EntryPointType.Caller })
+        .accountAuthority,
+    ).toEqual(['callerEntryPoint']);
+  });
+
   it.each([
-    ['associated-keys-set', 'ASSOCIATED_KEYS'],
     ['cspr-market-list', 'CSPR_MARKET'],
     ['legacy-auction-delegate-deploy', 'AUCTION'],
   ] as const)('reports nothing for the known contract in %s', (fixture, actionType) => {

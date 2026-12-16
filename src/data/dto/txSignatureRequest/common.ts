@@ -4,6 +4,7 @@ import {
   getBlockExplorerContractPackageUrl,
   isNotEmpty,
   isPublicKeyHash,
+  isTxSignatureRequestAssociatedKeysAction,
   isTxSignatureRequestAuctionAction,
   isTxSignatureRequestCasperMarketAction,
   isTxSignatureRequestCep18Action,
@@ -245,6 +246,12 @@ export const getAccountHashesFromTxSignatureRequest = (
       ...findAccountLinksOnArgs(signatureRequest.action.proxyArgs),
     ];
     hashes.push(...accountsData.map(data => getHashByType(data.accountKey, data.keyType)));
+  }
+
+  if (isTxSignatureRequestAssociatedKeysAction(signatureRequest.action)) {
+    const accountsData = findAccountLinksOnArgs(signatureRequest.action.args);
+    hashes.push(...accountsData.map(data => getHashByType(data.accountKey, data.keyType)));
+    hashes.push(...(signatureRequest.action.keysUpdate?.keys ?? []).map(key => key.accountHash));
   }
 
   return hashes.filter(isNotEmpty<string>);

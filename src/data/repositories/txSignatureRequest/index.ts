@@ -137,6 +137,15 @@ export class TxSignatureRequestRepository implements ITxSignatureRequestReposito
         }
       }
 
+      try {
+        const rpcClient = this._createRpcClient(network, withProxyHeader);
+
+        rpcSenderAccountInfo = await rpcClient.getAccountInfo(
+          null,
+          new AccountIdentifier(undefined, tx.initiatorAddr.publicKey),
+        );
+      } catch {}
+
       const rawSignatureRequest = new TxSignatureRequestDto({
         tx,
         network,
@@ -146,7 +155,7 @@ export class TxSignatureRequestRepository implements ITxSignatureRequestReposito
         contractPackage,
         collectionContractPackage: null,
         isWasmProxyOnApi,
-        rpcAccountInfo: null,
+        rpcAccountInfo: rpcSenderAccountInfo,
         targetEntryPointType,
         targetIsLatestPackageVersion,
         targetIsUpgradable,
@@ -168,15 +177,6 @@ export class TxSignatureRequestRepository implements ITxSignatureRequestReposito
           accountHashes,
           withProxyHeader,
         });
-      } catch {}
-
-      try {
-        const rpcClient = this._createRpcClient(network, withProxyHeader);
-
-        rpcSenderAccountInfo = await rpcClient.getAccountInfo(
-          null,
-          new AccountIdentifier(undefined, tx.initiatorAddr.publicKey),
-        );
       } catch {}
 
       return new TxSignatureRequestDto({
