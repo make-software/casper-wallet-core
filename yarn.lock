@@ -1324,13 +1324,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@react-native/eslint-config@npm:^0.89.0":
-  version: 0.89.0
-  resolution: "@react-native/eslint-config@npm:0.89.0"
+"@react-native/eslint-config@npm:^0.89.1":
+  version: 0.89.1
+  resolution: "@react-native/eslint-config@npm:0.89.1"
   dependencies:
     "@babel/core": "npm:^7.25.2"
     "@babel/eslint-parser": "npm:^7.25.1"
-    "@react-native/eslint-plugin": "npm:0.89.0"
+    "@react-native/eslint-plugin": "npm:0.89.1"
     "@typescript-eslint/eslint-plugin": "npm:^8.59.2"
     "@typescript-eslint/parser": "npm:^8.59.2"
     eslint-config-prettier: "npm:^8.5.0"
@@ -1343,14 +1343,14 @@ __metadata:
   peerDependencies:
     eslint: ^8.0.0 || ^9.0.0
     prettier: ">=2"
-  checksum: 10c0/5f12b1e414578e1301252824b4a0dedaf72add916c621e594cf1d9ce8d70c17ef3708312cffe1886e08b0b17ffe75ac524483e0da503424c4ddfec475699dd30
+  checksum: 10c0/915025fd1b0c4d785b00448b35001e5f99b4bb0cbf4dcee1337163d29acca220e0e3df672545ea2da0a9456df3aaba6cd5b32eb80fb377efb06e9d7c1d2adbaf
   languageName: node
   linkType: hard
 
-"@react-native/eslint-plugin@npm:0.89.0":
-  version: 0.89.0
-  resolution: "@react-native/eslint-plugin@npm:0.89.0"
-  checksum: 10c0/995da750398b907f36229094e985f6600312488b1b40678296aa0fc4821322d490a1344a4a424b6694141f9d4c71512e1ee208bcafb8271e4b9b4ae9835c4130
+"@react-native/eslint-plugin@npm:0.89.1":
+  version: 0.89.1
+  resolution: "@react-native/eslint-plugin@npm:0.89.1"
+  checksum: 10c0/9bf0440bae025e67061cd49b58d59af541d4d2f915a49948d5b0fbbaa8c8ae381e5d0ba12635e320e9a40a174bbf41f5a64b017ac8c2b1e088aa05b0aa3e2890
   languageName: node
   linkType: hard
 
@@ -1395,25 +1395,25 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@tanstack/query-core@npm:5.108.7":
-  version: 5.108.7
-  resolution: "@tanstack/query-core@npm:5.108.7"
-  checksum: 10c0/9205cbd14ecd24cdfa2efd7b3a849d4718d636588f0ee5f6c35a329535335021305a708a5b09bdb72ada636cf55d834594541c07897e1dd9e6ee6945c3543aa7
+"@tanstack/query-core@npm:5.108.8":
+  version: 5.108.8
+  resolution: "@tanstack/query-core@npm:5.108.8"
+  checksum: 10c0/280b4ba6909adabd6d5d6ac9028ea205e4b8fafe89f63e4b6aea9c46dfcd7da634c366c2e34e1785569e62c0573bc922703b7429ad0de244ee9eefbe3c4bbdae
   languageName: node
   linkType: hard
 
-"@tanstack/react-query@npm:5.108.7":
-  version: 5.108.7
-  resolution: "@tanstack/react-query@npm:5.108.7"
+"@tanstack/react-query@npm:5.108.8":
+  version: 5.108.8
+  resolution: "@tanstack/react-query@npm:5.108.8"
   dependencies:
-    "@tanstack/query-core": "npm:5.108.7"
+    "@tanstack/query-core": "npm:5.108.8"
   peerDependencies:
     "@types/react": ^18 || ^19
     react: ^18 || ^19
   peerDependenciesMeta:
     "@types/react":
       optional: true
-  checksum: 10c0/43890f46444d0da6f26cd310b5acca50b4c2678e80657621097f1a7f0a75e82b6a59bc7281ed8f0c4561f1cca3f22b9fe47c54f5fe5088c250bd184bd269ed66
+  checksum: 10c0/69704117df3265154c732a87cd8be2a97e8d1bff7617cbb3015996cca45bf8d24c4889fa05692e981d3c69db37fb16b2cf91a3fa6fd81edba99d87be5c8e92e9
   languageName: node
   linkType: hard
 
@@ -1613,12 +1613,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@types/react@npm:^19.3.3":
-  version: 19.3.3
-  resolution: "@types/react@npm:19.3.3"
+"@types/react@npm:^19.3.4":
+  version: 19.3.4
+  resolution: "@types/react@npm:19.3.4"
   dependencies:
     csstype: "npm:^3.2.2"
-  checksum: 10c0/b435951e715578f769df747431bcdd95e07b93238008365622b76d46e3ec76235c869d3007b2ea9063c30f05c35dc3baa2d9833bf09c3faf1e548f0e028f79ec
+  checksum: 10c0/e064123fbae0fc1440a97737f1a54f344aae2d324f53822845c55fb2f11b5adfd55a93125200c70febbd14ee3018baf308c9c417e3a2c7179cfe9aad47a8173c
   languageName: node
   linkType: hard
 
@@ -1807,14 +1807,14 @@ __metadata:
     "@eslint/js": "npm:^9.39.5"
     "@ledgerhq/hw-transport": "npm:^6.37.1"
     "@noble/hashes": "npm:^1.8.2"
-    "@react-native/eslint-config": "npm:^0.89.0"
-    "@tanstack/react-query": "npm:5.108.7"
+    "@react-native/eslint-config": "npm:^0.89.1"
+    "@tanstack/react-query": "npm:5.108.8"
     "@testing-library/dom": "npm:10.4.2"
     "@testing-library/react": "npm:16.3.3"
     "@types/big.js": "npm:^7.0.0"
     "@types/jest": "npm:^29.5.14"
     "@types/node": "npm:^22.20.8"
-    "@types/react": "npm:^19.3.3"
+    "@types/react": "npm:^19.3.4"
     "@types/react-dom": "npm:^19"
     "@zondax/ledger-casper": "npm:^2.7.1"
     apisauce: "npm:^3.2.2"
@@ -1832,7 +1832,7 @@ __metadata:
     jest-environment-jsdom: "npm:30.5.2"
     lint-staged: "npm:^17.7.0"
     lru-cache: "npm:11.6.0"
-    prettier: "npm:^3.10.2"
+    prettier: "npm:^3.10.3"
     react: "npm:19.3.1"
     react-dom: "npm:19.3.1"
     rxjs: "npm:^7.8.2"
@@ -5497,12 +5497,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"prettier@npm:^3.10.2":
-  version: 3.10.2
-  resolution: "prettier@npm:3.10.2"
+"prettier@npm:^3.10.3":
+  version: 3.10.3
+  resolution: "prettier@npm:3.10.3"
   bin:
     prettier: bin/prettier.cjs
-  checksum: 10c0/827f6f739cf44e9fda5ac2da2cb7da16687c236d92faefa6a4b7d655a6785b5f9d73b319567c4ef8c4626778a8b6a773f2324731b8f1391db83fdb808034b1dc
+  checksum: 10c0/28437b5b3df06d93413e9e058a831896d1489eb685007ce88305a859127ec756ca59d7a50869b4165b01b7f0d18c334d24976848c2f1a63259b2b94db83fa471
   languageName: node
   linkType: hard
 
