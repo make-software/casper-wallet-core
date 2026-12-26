@@ -96,7 +96,7 @@
     }
   },
   "resolutions": {
-    "axios": "^1.20.0",
+    "axios": "^1.23.0",
     "form-data": "^4.0.6",
     "bn.js": "^5.2.5",
     "brace-expansion@^1.1.7": "^1.1.20",
