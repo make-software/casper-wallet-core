@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { CASPER_DOMAIN_TYPES, PermitTypes, buildDomain } from '@casper-ecosystem/casper-eip-712';
 import { EIP712Error, IEIP712Types, SignTypedDataErrorCodes } from '../../domain';
 import {
@@ -257,8 +257,8 @@ describe('validateTypedDataEIP712FieldTypes', () => {
     ),
   );
 
-  it('rejects every bytes1..bytes31 (property)', () => {
-    fc.assert(
+  it('rejects every bytes1..bytes31 (property)', async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 1, max: 31 }), n => {
         try {
           validateTypedDataEIP712FieldTypes({ T: [{ name: 'a', type: `bytes${n}` }] });

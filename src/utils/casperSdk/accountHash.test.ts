@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { KeyAlgorithm, PrivateKey, PublicKey } from 'casper-js-sdk';
 
 import { getAccountHashFromPublicKey } from './accountHash';
@@ -40,8 +40,8 @@ describe('getAccountHashFromPublicKey', () => {
     it.each([
       ['ED25519', KeyAlgorithm.ED25519],
       ['SECP256K1', KeyAlgorithm.SECP256K1],
-    ])('matches the SDK for arbitrary %s keys', (_name, algorithm) => {
-      fc.assert(
+    ])('matches the SDK for arbitrary %s keys', async (_name, algorithm) => {
+      await fc.assert(
         fc.property(validPublicKey(algorithm), publicKey => {
           expect(getAccountHashFromPublicKey(publicKey)).toBe(sdkAccountHash(publicKey));
         }),
@@ -96,8 +96,8 @@ describe('getAccountHashFromPublicKey', () => {
       expect(() => getAccountHashFromPublicKey(publicKey)).toThrow(sdkMessage);
     });
 
-    it('throws rather than hashing garbage for arbitrary non-key strings', () => {
-      fc.assert(
+    it('throws rather than hashing garbage for arbitrary non-key strings', async () => {
+      await fc.assert(
         fc.property(
           fc.string().filter(value => !/^0(1[0-9a-fA-F]{64}|2[0-9a-fA-F]{66})$/.test(value)),
           value => {
