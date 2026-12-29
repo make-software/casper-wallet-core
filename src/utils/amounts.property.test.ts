@@ -1,5 +1,5 @@
 import Big from 'big.js';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 
 import { calculateMaxAmountWithSlippage, calculateMinAmountWithSlippage } from './amounts';
 
@@ -17,8 +17,8 @@ const referenceMax = (amount: string, slippage: number) =>
   new Big(amount).times(new Big(1).plus(new Big(slippage).div(100))).toFixed(0, Big.roundUp);
 
 describe('amounts (big.js parity)', () => {
-  it('min slippage matches the big.js original', () => {
-    fc.assert(
+  it('min slippage matches the big.js original', async () => {
+    await fc.assert(
       fc.property(motes(), slippageArb(), (amount, slippage) => {
         expect(calculateMinAmountWithSlippage(amount, slippage)).toBe(
           referenceMin(amount, slippage),
@@ -27,8 +27,8 @@ describe('amounts (big.js parity)', () => {
     );
   });
 
-  it('max slippage matches the big.js original', () => {
-    fc.assert(
+  it('max slippage matches the big.js original', async () => {
+    await fc.assert(
       fc.property(motes(), slippageArb(), (amount, slippage) => {
         expect(calculateMaxAmountWithSlippage(amount, slippage)).toBe(
           referenceMax(amount, slippage),

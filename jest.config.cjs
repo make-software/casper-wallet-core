@@ -53,7 +53,7 @@ const config = {
   // `moduleFileExtensions` resolves `.ts` first — so Jest reaches the sources, not the build,
   // and they have to be transformed like our own code.
   transformIgnorePatterns: [
-    'node_modules/(?!(@noble|@scure|nanoid|jose|ws|@bufbuild|dom-accessibility-api)/)',
+    'node_modules/(?!(@noble|@scure|nanoid|jose|ws|@bufbuild|dom-accessibility-api|fast-check)/)',
   ],
 
   testMatch: ['<rootDir>/src/**/*.test.ts?(x)'],

@@ -1,5 +1,5 @@
 import Big from 'big.js';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import Decimal from 'decimal.js';
 
 import {
@@ -20,8 +20,8 @@ const referenceToRaw = (decimalAmount: string, decimals: number) =>
   new Big(decimalAmount).times(new Big(10).pow(decimals)).round(0, Big.roundDown).toFixed(0);
 
 describe('getDecimalTokenBalance (property)', () => {
-  it('matches the big.js reference', () => {
-    fc.assert(
+  it('matches the big.js reference', async () => {
+    await fc.assert(
       fc.property(
         bigIntString(-MAX_INTEGER_BALANCE, MAX_INTEGER_BALANCE),
         fc.integer({ min: 0, max: 18 }),
@@ -34,8 +34,8 @@ describe('getDecimalTokenBalance (property)', () => {
     );
   });
 
-  it('round-trip: result * 10^decimals === balance', () => {
-    fc.assert(
+  it('round-trip: result * 10^decimals === balance', async () => {
+    await fc.assert(
       fc.property(
         bigIntString(-MAX_INTEGER_BALANCE, MAX_INTEGER_BALANCE),
         fc.integer({ min: 0, max: 18 }),
@@ -48,16 +48,16 @@ describe('getDecimalTokenBalance (property)', () => {
     );
   });
 
-  it('zero balance always yields "0"', () => {
-    fc.assert(
+  it('zero balance always yields "0"', async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 0, max: 18 }), decimals => {
         expect(getDecimalTokenBalance('0', decimals)).toBe('0');
       }),
     );
   });
 
-  it('preserves sign', () => {
-    fc.assert(
+  it('preserves sign', async () => {
+    await fc.assert(
       fc.property(
         bigIntString(1n, MAX_INTEGER_BALANCE),
         fc.integer({ min: 0, max: 18 }),
@@ -72,8 +72,8 @@ describe('getDecimalTokenBalance (property)', () => {
     );
   });
 
-  it('shift identity: result(d) * 10 === result(d-1)', () => {
-    fc.assert(
+  it('shift identity: result(d) * 10 === result(d-1)', async () => {
+    await fc.assert(
       fc.property(
         bigIntString(-MAX_INTEGER_BALANCE, MAX_INTEGER_BALANCE),
         fc.integer({ min: 1, max: 18 }),
@@ -88,8 +88,8 @@ describe('getDecimalTokenBalance (property)', () => {
 });
 
 describe('getBlockchainAmount (property)', () => {
-  it('matches the big.js reference', () => {
-    fc.assert(
+  it('matches the big.js reference', async () => {
+    await fc.assert(
       fc.property(
         bigIntString(-MAX_INTEGER_BALANCE, MAX_INTEGER_BALANCE),
         fc.integer({ min: 0, max: 18 }),
@@ -104,8 +104,8 @@ describe('getBlockchainAmount (property)', () => {
     );
   });
 
-  it('truncates a fraction longer than decimals instead of rounding up', () => {
-    fc.assert(
+  it('truncates a fraction longer than decimals instead of rounding up', async () => {
+    await fc.assert(
       fc.property(
         bigIntString(1n, MAX_INTEGER_BALANCE),
         fc.integer({ min: 1, max: 18 }),
@@ -125,8 +125,8 @@ describe('getBlockchainAmount (property)', () => {
 describe('formatFiatBalance (property)', () => {
   const FIAT_DECIMALS = 2;
 
-  it('falsy balance returns the default', () => {
-    fc.assert(
+  it('falsy balance returns the default', async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom<undefined | 0 | ''>(undefined, 0, ''),
         fc.string({ minLength: 1, maxLength: 10 }),
@@ -137,8 +137,8 @@ describe('formatFiatBalance (property)', () => {
     );
   });
 
-  it('any truthy balance under a cent returns "<$0.01"', () => {
-    fc.assert(
+  it('any truthy balance under a cent returns "<$0.01"', async () => {
+    await fc.assert(
       fc.property(
         fc.double({ min: 1e-9, max: 0.00999, noNaN: true, noDefaultInfinity: true }),
         balance => {
@@ -148,8 +148,8 @@ describe('formatFiatBalance (property)', () => {
     );
   });
 
-  it('balance >= 0.01 formats as "$<number>" and round-trips through Decimal', () => {
-    fc.assert(
+  it('balance >= 0.01 formats as "$<number>" and round-trips through Decimal', async () => {
+    await fc.assert(
       fc.property(
         fc.double({ min: 0.01, max: 1e12, noNaN: true, noDefaultInfinity: true }),
         balance => {
@@ -164,8 +164,8 @@ describe('formatFiatBalance (property)', () => {
     );
   });
 
-  it('is deterministic', () => {
-    fc.assert(
+  it('is deterministic', async () => {
+    await fc.assert(
       fc.property(
         fc.double({ min: 0, max: 1e12, noNaN: true, noDefaultInfinity: true }),
         balance => {
@@ -177,8 +177,8 @@ describe('formatFiatBalance (property)', () => {
 });
 
 describe('formatFiatAmountToTokenAmount (property)', () => {
-  it('empty fiatAmount always returns "0"', () => {
-    fc.assert(
+  it('empty fiatAmount always returns "0"', async () => {
+    await fc.assert(
       fc.property(
         fc.double({ min: 0.0001, max: 1e6, noNaN: true, noDefaultInfinity: true }),
         rate => {
@@ -188,8 +188,8 @@ describe('formatFiatAmountToTokenAmount (property)', () => {
     );
   });
 
-  it('output has at most 1 decimal place', () => {
-    fc.assert(
+  it('output has at most 1 decimal place', async () => {
+    await fc.assert(
       fc.property(
         fc.double({ min: 0, max: 1e9, noNaN: true, noDefaultInfinity: true }),
         fc.double({ min: 0.0001, max: 1e6, noNaN: true, noDefaultInfinity: true }),
@@ -204,8 +204,8 @@ describe('formatFiatAmountToTokenAmount (property)', () => {
     );
   });
 
-  it('output matches en-US number shape', () => {
-    fc.assert(
+  it('output matches en-US number shape', async () => {
+    await fc.assert(
       fc.property(
         fc.double({ min: 0, max: 1e9, noNaN: true, noDefaultInfinity: true }),
         fc.double({ min: 0.0001, max: 1e6, noNaN: true, noDefaultInfinity: true }),
@@ -217,8 +217,8 @@ describe('formatFiatAmountToTokenAmount (property)', () => {
     );
   });
 
-  it('parsed-back value equals the Decimal pipeline used internally', () => {
-    fc.assert(
+  it('parsed-back value equals the Decimal pipeline used internally', async () => {
+    await fc.assert(
       fc.property(
         fc.double({ min: 0, max: 1e9, noNaN: true, noDefaultInfinity: true }),
         fc.double({ min: 0.0001, max: 1e6, noNaN: true, noDefaultInfinity: true }),
